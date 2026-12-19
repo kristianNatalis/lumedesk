@@ -1,0 +1,8 @@
+/target
+/dist
+*.exe
+*.zip
+Output/
+.vscode/
+.idea/
+*.log
