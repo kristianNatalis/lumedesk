@@ -3,7 +3,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use windows::Win32::Foundation::{HWND, LPARAM, RECT};
+use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
     DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
 };
@@ -17,12 +17,12 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect,
-    IsIconic, IsWindowVisible, IsZoomed, WS_EX_TOOLWINDOW,
+    IsIconic, IsWindowVisible, IsZoomed, PostMessageW, WS_EX_TOOLWINDOW,
 };
 use windows::core::BOOL;
 
 use crate::error::{AppError, Result, debug_log};
-use crate::wallpaper::WallpaperAutoPauseHandle;
+use crate::wallpaper::{WM_APP_ENSURE_WALLPAPER_ZORDER, WallpaperAutoPauseHandle};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(750);
 const FULLSCREEN_COVERAGE_THRESHOLD: f64 = 0.92;
@@ -46,6 +46,7 @@ pub struct OcclusionMonitor {
 impl OcclusionMonitor {
     pub fn spawn(
         player: WallpaperAutoPauseHandle,
+        event_bridge_hwnd: isize,
         ignored_hwnds: Vec<isize>,
         target_rect: RECT,
         span_all_monitors: bool,
@@ -66,7 +67,7 @@ impl OcclusionMonitor {
         let handle = thread::Builder::new()
             .name("lumedesk-monitor".into())
             .spawn(move || {
-                run_monitor_loop(worker_shared, player);
+                run_monitor_loop(worker_shared, player, event_bridge_hwnd);
             })
             .map_err(|err| AppError::Desktop(format!("Failed to spawn monitor thread: {err}")))?;
 
@@ -116,6 +117,7 @@ impl Drop for OcclusionMonitor {
 fn run_monitor_loop(
     shared: Arc<(Mutex<MonitorConfigState>, Condvar)>,
     player: WallpaperAutoPauseHandle,
+    event_bridge_hwnd: isize,
 ) {
     let (lock, cvar) = &*shared;
     let mut last_paused: Option<bool> = None;
@@ -164,6 +166,19 @@ fn run_monitor_loop(
                 } else {
                     "Auto-pause released (desktop visible)"
                 });
+                // Whenever desktop becomes visible (after unlock, boot, or minimizing apps),
+                // non-invasively verify wallpaper Z-order so Explorer never buries us.
+                if !desired_pause && event_bridge_hwnd != 0 {
+                    // SAFETY: Async message posted to the daemon's event bridge HWND.
+                    unsafe {
+                        let _ = PostMessageW(
+                            Some(HWND(event_bridge_hwnd as *mut c_void)),
+                            WM_APP_ENSURE_WALLPAPER_ZORDER,
+                            WPARAM(0),
+                            LPARAM(0),
+                        );
+                    }
+                }
             }
         }
 

@@ -36,7 +36,8 @@ use crate::wallpaper::{
 };
 
 const BOOT_STABILIZE_TIMER_FAST: usize = 0x701;
-const BOOT_STABILIZE_TIMER_LATE: usize = 0x702;
+const BOOT_STABILIZE_TIMER_MID: usize = 0x702;
+const BOOT_STABILIZE_TIMER_LATE: usize = 0x703;
 
 struct NamedMutexGuard(HANDLE);
 
@@ -174,6 +175,7 @@ fn run_daemon(is_autostart: bool) -> Result<()> {
 
     let mut occlusion_monitor = OcclusionMonitor::spawn(
         wp_engine.auto_pause_handle(),
+        event_bridge.hwnd_raw(),
         ignored_hwnds,
         wp_window.screen_rect(),
         cfg.wallpaper.span_all_monitors,
@@ -183,20 +185,26 @@ fn run_daemon(is_autostart: bool) -> Result<()> {
     let mut hotkeys = HotkeyManager::register_all(event_bridge.hwnd(), &cfg.keybindings);
     let tray = TrayController::new(config::is_run_on_startup_enabled(), event_bridge.hwnd_raw())?;
 
-    // One-shot post-startup stabilization timers (+3.5s and +10s) prevent late Windows boot
-    // theme/Spotlight refreshes from burying the live wallpaper.
+    // One-shot post-startup stabilization timers (+3s, +8s, +20s) perform swapchain-safe
+    // Z-order verification so late Windows boot theme/Spotlight refreshes never bury us.
     // SAFETY: One-shot timers attached to our owned `event_bridge` HWND and killed immediately.
     unsafe {
         let _ = SetTimer(
             Some(event_bridge.hwnd()),
             BOOT_STABILIZE_TIMER_FAST,
-            3_500,
+            3_000,
+            None,
+        );
+        let _ = SetTimer(
+            Some(event_bridge.hwnd()),
+            BOOT_STABILIZE_TIMER_MID,
+            8_000,
             None,
         );
         let _ = SetTimer(
             Some(event_bridge.hwnd()),
             BOOT_STABILIZE_TIMER_LATE,
-            10_000,
+            20_000,
             None,
         );
     }
@@ -243,6 +251,7 @@ fn run_daemon(is_autostart: bool) -> Result<()> {
             match msg.message {
                 WM_TIMER
                     if msg.wParam.0 == BOOT_STABILIZE_TIMER_FAST
+                        || msg.wParam.0 == BOOT_STABILIZE_TIMER_MID
                         || msg.wParam.0 == BOOT_STABILIZE_TIMER_LATE =>
                 {
                     // SAFETY: Cancels one-shot stabilization timer.
@@ -251,13 +260,15 @@ fn run_daemon(is_autostart: bool) -> Result<()> {
                     }
                     let should_show = wp_engine.apply_config(&cfg.wallpaper);
                     wp_window.set_visible(should_show);
-                    if should_show {
-                        wp_window.ensure_z_order();
+                    if should_show && wp_window.ensure_z_order() {
+                        wp_engine.reset_pipeline();
                     }
                     continue;
                 }
                 WM_APP_ENSURE_WALLPAPER_ZORDER => {
-                    wp_window.ensure_z_order();
+                    if wp_window.ensure_z_order() {
+                        wp_engine.reset_pipeline();
+                    }
                     continue;
                 }
                 WM_APP_MENU_EVENT => {
@@ -347,6 +358,7 @@ fn run_daemon(is_autostart: bool) -> Result<()> {
                             new_bounds.width.max(1) as u32,
                             new_bounds.height.max(1) as u32,
                         );
+                        wp_engine.reset_pipeline();
                         occlusion_monitor.update_target(
                             wp_window.screen_rect(),
                             cfg.wallpaper.span_all_monitors,
@@ -406,8 +418,8 @@ fn reload_all_config(
 
     let show_wp = wp_engine.apply_config(&next.wallpaper);
     wp_window.set_visible(show_wp);
-    if show_wp {
-        wp_window.ensure_z_order();
+    if show_wp && wp_window.ensure_z_order() {
+        wp_engine.reset_pipeline();
     }
     occlusion_monitor.set_auto_pause_enabled(next.wallpaper.auto_pause);
 

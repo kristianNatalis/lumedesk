@@ -4,14 +4,20 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use windows::Win32::System::Registry::{
-    HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_OPTION_NON_VOLATILE, REG_SZ,
-    RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
+    HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_DWORD, REG_OPTION_NON_VOLATILE,
+    REG_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW,
+    RegSetValueExW,
 };
 use windows::core::{PCWSTR, w};
 
 use crate::error::{AppError, Result};
 
 const RUN_SUBKEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+const STARTUP_APPROVED_SUBKEY: PCWSTR =
+    w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run");
+const EXPLORER_SERIALIZE_SUBKEY: PCWSTR =
+    w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Serialize");
+const STARTUP_DELAY_VALUE_NAME: PCWSTR = w!("StartupDelayInMSec");
 const STARTUP_VALUE_NAME: PCWSTR = w!("LumeDesk");
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -315,6 +321,13 @@ pub fn set_run_on_startup(enabled: bool) -> Result<()> {
             )
             .ok()?;
         }
+
+        // Clear any Windows Task Manager "Disabled at Startup" override for LumeDesk so
+        // sign-in launch is never silently skipped.
+        clear_startup_approved_block();
+        // Disable Windows Explorer's artificial 10–60s startup throttle (`StartupDelayInMSec = 0`)
+        // so the live wallpaper appears immediately after restart/sign-in.
+        disable_explorer_startup_delay();
     } else {
         // SAFETY: Deletes the `LumeDesk` startup entry if present.
         unsafe {
@@ -323,6 +336,55 @@ pub fn set_run_on_startup(enabled: bool) -> Result<()> {
     }
 
     Ok(())
+}
+
+fn clear_startup_approved_block() {
+    let mut hkey = HKEY::default();
+    // SAFETY: Best-effort cleanup of per-user `StartupApproved\Run\LumeDesk` override.
+    unsafe {
+        if RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            STARTUP_APPROVED_SUBKEY,
+            Some(0),
+            KEY_SET_VALUE,
+            &mut hkey,
+        )
+        .is_ok()
+        {
+            let _guard = RegKeyGuard(hkey);
+            let _ = RegDeleteValueW(hkey, STARTUP_VALUE_NAME);
+        }
+    }
+}
+
+fn disable_explorer_startup_delay() {
+    let mut hkey = HKEY::default();
+    // SAFETY: Sets per-user `HKCU\...\Explorer\Serialize\StartupDelayInMSec = 0` (DWORD).
+    unsafe {
+        if RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            EXPLORER_SERIALIZE_SUBKEY,
+            Some(0),
+            PCWSTR::null(),
+            REG_OPTION_NON_VOLATILE,
+            KEY_SET_VALUE,
+            None,
+            &mut hkey,
+            None,
+        )
+        .is_ok()
+        {
+            let _guard = RegKeyGuard(hkey);
+            let zero: [u8; 4] = 0u32.to_le_bytes();
+            let _ = RegSetValueExW(
+                hkey,
+                STARTUP_DELAY_VALUE_NAME,
+                Some(0),
+                REG_DWORD,
+                Some(&zero),
+            );
+        }
+    }
 }
 
 #[cfg(test)]

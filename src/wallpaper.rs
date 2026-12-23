@@ -52,15 +52,15 @@ use windows::Win32::UI::HiDpi::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_OWNDC, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow, EnumWindows,
     FindWindowExW, FindWindowW, GA_PARENT, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetSystemMetrics,
-    GetWindowLongW, HWND_BOTTOM, HWND_TOP, LWA_ALPHA, PostMessageW, PostQuitMessage,
-    RegisterClassExW, RegisterWindowMessageW, SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_CYSCREEN,
-    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SMTO_NORMAL, SPI_SETDESKWALLPAPER,
-    SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageTimeoutW, SetLayeredWindowAttributes, SetParent,
-    SetWindowLongW, SetWindowPos, ShowWindow, WM_APP, WM_CLOSE, WM_DISPLAYCHANGE, WM_DPICHANGED,
-    WM_ENDSESSION, WM_ERASEBKGND, WM_SETTINGCHANGE, WNDCLASSEXW, WS_CHILD, WS_CLIPCHILDREN,
-    WS_CLIPSIBLINGS, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
-    WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
+    GetWindowLongW, HWND_BOTTOM, HWND_TOP, IsWindow, IsWindowVisible, LWA_ALPHA, PostMessageW,
+    PostQuitMessage, RegisterClassExW, RegisterWindowMessageW, SM_CXSCREEN, SM_CXVIRTUALSCREEN,
+    SM_CYSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SMTO_NORMAL,
+    SPI_SETDESKWALLPAPER, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageTimeoutW,
+    SetLayeredWindowAttributes, SetParent, SetWindowLongW, SetWindowPos, ShowWindow, WM_APP,
+    WM_CLOSE, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_ERASEBKGND, WM_SETTINGCHANGE,
+    WNDCLASSEXW, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
 };
 use windows::core::{BOOL, BSTR, IUnknown, Interface, PCWSTR, implement, w};
 
@@ -284,6 +284,10 @@ fn probe_shell_windows(progman: HWND) -> Option<DesktopHost> {
 
     let shell_def_view = state.shell_def_view.or(child_def_view);
 
+    // Never attach before `SHELLDLL_DefView` exists; during cold Windows 11 boot, `Progman`
+    // gets `WS_EX_NOREDIRECTIONBITMAP` before Explorer finishes creating desktop icons & WorkerW.
+    shell_def_view?;
+
     if has_no_redirection || (state.sibling_workerw.is_none() && child_workerw.is_some()) {
         return Some(DesktopHost {
             parent: progman,
@@ -306,12 +310,24 @@ fn probe_shell_windows(progman: HWND) -> Option<DesktopHost> {
 }
 
 /// Discovers the desktop host behind desktop icons, using an extended retry window during
-/// cold Windows boot (`--autostart`) while Explorer finishes initializing `Progman` & `SHELLDLL_DefView`.
+/// cold Windows boot (`--autostart`) while Explorer finishes initializing `Progman`,
+/// `SHELLDLL_DefView`, and `WorkerW`.
 pub fn discover_desktop_host(is_autostart: bool) -> Result<DesktopHost> {
-    let max_attempts: usize = if is_autostart { 40 } else { 10 };
-    let delay = Duration::from_millis(if is_autostart { 500 } else { 400 });
+    let max_attempts: usize = if is_autostart { 60 } else { 15 };
+    let delay = Duration::from_millis(if is_autostart { 500 } else { 350 });
+    let wait_for_workerw_until = if is_autostart { 24 } else { 5 };
+
     for attempt in 0..max_attempts {
         if let Some(host) = try_discover_once() {
+            // During early boot in `RaisedProgman`, wait briefly until Explorer spawns its
+            // child `WorkerW` wallpaper canvas so we stack cleanly above it on the first try.
+            if host.mode == DesktopMode::RaisedProgman
+                && host.background_workerw.is_none()
+                && attempt < wait_for_workerw_until
+            {
+                thread::sleep(delay);
+                continue;
+            }
             return Ok(host);
         }
         if attempt + 1 < max_attempts {
@@ -321,6 +337,17 @@ pub fn discover_desktop_host(is_autostart: bool) -> Result<DesktopHost> {
     Err(AppError::Desktop(
         "Failed to locate desktop WorkerW / Progman layer behind SHELLDLL_DefView".into(),
     ))
+}
+
+/// Non-invasive shell probe that reads `Progman`'s current children without sending `0x052C`
+/// (safe to run while a DXGI `FLIP_DISCARD` swapchain is actively bound).
+fn probe_current_host_without_spawn() -> Option<DesktopHost> {
+    // SAFETY: Read-only lookup of `Progman` and its child windows.
+    let progman = unsafe { FindWindowW(w!("Progman"), PCWSTR::null()) }.ok()?;
+    if progman.0.is_null() {
+        return None;
+    }
+    probe_shell_windows(progman)
 }
 
 fn try_discover_once() -> Option<DesktopHost> {
@@ -590,8 +617,18 @@ impl WallpaperWindow {
 
         safety::register_wallpaper_handles(win.hwnd, win.host.parent, win.host.background_workerw);
         debug_log(&format!(
-            "Wallpaper surface attached (mode={:?}, visible={}, {}x{} at {},{})",
-            win.host.mode, initially_visible, bounds.width, bounds.height, bounds.x, bounds.y
+            "Wallpaper surface attached (mode={:?}, visible={}, {}x{} at {},{}, def_view=0x{:X}, workerw=0x{:X})",
+            win.host.mode,
+            initially_visible,
+            bounds.width,
+            bounds.height,
+            bounds.x,
+            bounds.y,
+            win.host.shell_def_view.map(|h| h.0 as usize).unwrap_or(0),
+            win.host
+                .background_workerw
+                .map(|h| h.0 as usize)
+                .unwrap_or(0),
         ));
 
         Ok(win)
@@ -760,21 +797,85 @@ impl WallpaperWindow {
     }
 
     /// Re-verifies parent attachment and Z-order beneath `SHELLDLL_DefView` (called after boot
-    /// stabilization timers and `WM_SETTINGCHANGE` wallpaper updates so Explorer never buries us).
-    pub fn ensure_z_order(&mut self) {
+    /// stabilization timers, `WM_SETTINGCHANGE`, and whenever the desktop becomes visible).
+    ///
+    /// IMPORTANT: When already parented to `self.host.parent`, only adjusts Z-order via
+    /// `SetWindowPos` — never re-calling `SetParent` or `SetLayeredWindowAttributes` over an
+    /// active DXGI `FLIP_DISCARD` swapchain. Returns `true` if a full reparent (`reattach`) was
+    /// required so the caller can recreate the DXGI swapchain cleanly.
+    pub fn ensure_z_order(&mut self) -> bool {
         if self.destroyed || self.hwnd.0.is_null() {
-            return;
+            return false;
         }
-        // SAFETY: Checks current parent handle via `GetAncestor`.
-        let still_attached = unsafe { GetAncestor(self.hwnd, GA_PARENT) == self.host.parent };
+
+        // SAFETY: Verifies host handle validity and current parent attachment.
+        let still_attached = unsafe {
+            IsWindow(Some(self.host.parent)).as_bool()
+                && GetAncestor(self.hwnd, GA_PARENT) == self.host.parent
+        };
+
         if !still_attached {
-            let _ = self.reattach();
-            return;
+            debug_log("Wallpaper parent changed or destroyed; re-attaching to desktop host");
+            return self.reattach().is_ok();
         }
-        if let Some(fresh_host) = try_discover_once() {
-            self.host = fresh_host;
+
+        // Refresh `shell_def_view` / `background_workerw` handles non-invasively (no `0x052C`
+        // broadcast unless Explorer spawned a brand-new host).
+        if let Some(fresh) = probe_current_host_without_spawn() {
+            if fresh.parent != self.host.parent {
+                debug_log("Desktop host parent changed; re-attaching wallpaper surface");
+                return self.reattach().is_ok();
+            }
+            self.host.shell_def_view = fresh.shell_def_view.or(self.host.shell_def_view);
+            self.host.background_workerw =
+                fresh.background_workerw.or(self.host.background_workerw);
         }
-        let _ = self.attach_to_host();
+
+        // SAFETY: Swapchain-safe Z-order restack only (no `SetParent` / style mutations).
+        unsafe {
+            match self.host.mode {
+                DesktopMode::RaisedProgman => {
+                    if let Some(def_view) = self.host.shell_def_view
+                        && GetAncestor(def_view, GA_PARENT) == self.host.parent
+                    {
+                        let flags = if self.visible {
+                            SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW
+                        } else {
+                            SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE
+                        };
+                        let _ = SetWindowPos(self.hwnd, Some(def_view), 0, 0, 0, 0, flags);
+                    }
+                    if let Some(workerw) = self.host.background_workerw
+                        && IsWindow(Some(workerw)).as_bool()
+                    {
+                        let _ = SetWindowPos(
+                            workerw,
+                            Some(self.hwnd),
+                            0,
+                            0,
+                            0,
+                            0,
+                            SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE,
+                        );
+                    }
+                }
+                DesktopMode::ClassicWorkerW => {
+                    let flags = if self.visible {
+                        SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW
+                    } else {
+                        SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE
+                    };
+                    let _ = SetWindowPos(self.hwnd, Some(HWND_TOP), 0, 0, 0, 0, flags);
+                }
+            }
+
+            if self.visible && !IsWindowVisible(self.hwnd).as_bool() {
+                let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
+                let _ = UpdateWindow(self.hwnd);
+            }
+        }
+
+        false
     }
 
     pub fn hwnd_raw(&self) -> isize {
@@ -833,6 +934,7 @@ struct PlayerControl {
     pending_resize: Option<(u32, u32)>,
     pending_fps_cap: Option<u32>,
     pending_muted: Option<bool>,
+    pending_reset: bool,
     enabled: bool,
     has_video: bool,
     user_paused: bool,
@@ -1486,6 +1588,7 @@ impl WallpaperEngine {
             pending_resize: None,
             pending_fps_cap: None,
             pending_muted: None,
+            pending_reset: false,
             enabled: cfg.enabled,
             has_video,
             user_paused: false,
@@ -1594,6 +1697,16 @@ impl WallpaperEngine {
         }
     }
 
+    /// Forces the GPU swapchain & Media Foundation pipeline to recreate cleanly after the
+    /// wallpaper HWND has been re-parented (e.g., Explorer restart or shell host change).
+    pub fn reset_pipeline(&self) {
+        let (lock, cvar) = &*self.shared;
+        if let Ok(mut state) = lock.lock() {
+            state.pending_reset = true;
+            cvar.notify_all();
+        }
+    }
+
     pub fn shutdown(&mut self) {
         {
             let (lock, cvar) = &*self.shared;
@@ -1633,13 +1746,23 @@ fn run_player_thread(
 
     let hwnd = HWND(hwnd_raw as *mut c_void);
     let signals = Arc::new(EngineSignals::new(Arc::clone(&shared)));
-    // Lazy-initialized: stays `None` (0 MB GPU/MF RAM!) until wallpaper is enabled with a video.
+    // Lazy-initialized: stays `None` (0 MB GPU/MF RAM!) until wallpaper is enabled AND visible.
     let mut pipeline: Option<GpuMediaPipeline> = None;
     let mut active_video: Option<PathBuf> = None;
+    let mut video_needs_load = false;
     let (lock, cvar) = &*shared;
 
     loop {
-        let (pending_video, pending_resize, pending_fps, pending_muted, enabled, should_play, shutdown) = {
+        let (
+            pending_video,
+            pending_resize,
+            pending_fps,
+            pending_muted,
+            pending_reset,
+            enabled,
+            should_play,
+            shutdown,
+        ) = {
             let mut guard = match lock.lock() {
                 Ok(g) => g,
                 Err(_) => break,
@@ -1651,6 +1774,7 @@ fn run_player_thread(
                 && guard.pending_resize.is_none()
                 && guard.pending_fps_cap.is_none()
                 && guard.pending_muted.is_none()
+                && !guard.pending_reset
             {
                 // Release GPU/MF completely when wallpaper is disabled to keep RAM ultra-low.
                 if !guard.enabled && pipeline.is_some() {
@@ -1682,11 +1806,14 @@ fn run_player_thread(
                 };
             }
 
+            let reset = guard.pending_reset;
+            guard.pending_reset = false;
             (
                 guard.pending_video.take(),
                 guard.pending_resize.take(),
                 guard.pending_fps_cap.take(),
                 guard.pending_muted.take(),
+                reset,
                 guard.enabled,
                 guard.should_play(),
                 guard.shutdown,
@@ -1695,6 +1822,12 @@ fn run_player_thread(
 
         if shutdown {
             break;
+        }
+
+        if pending_reset && pipeline.is_some() {
+            pipeline = None;
+            video_needs_load = active_video.is_some();
+            safety::trim_process_working_set();
         }
 
         if let Some(new_fps) = pending_fps {
@@ -1721,32 +1854,13 @@ fn run_player_thread(
         if let Some(next_video) = pending_video {
             active_video = next_video;
             if active_video.is_none() {
+                video_needs_load = false;
                 pipeline = None;
                 safety::trim_process_working_set();
-            } else if enabled {
-                if pipeline.is_none() {
-                    match GpuMediaPipeline::create(
-                        hwnd,
-                        current_width,
-                        current_height,
-                        muted,
-                        Arc::clone(&signals),
-                    ) {
-                        Ok(p) => pipeline = Some(p),
-                        Err(err) => {
-                            debug_log(&format!("GPU pipeline creation failed: {err}"));
-                        }
-                    }
-                }
-                if let (Some(p), Some(path)) = (pipeline.as_mut(), active_video.as_deref())
-                    && let Err(err) = p.load_video(path)
-                {
-                    debug_log(&format!("Wallpaper load error: {err}"));
-                    if let Ok(mut guard) = lock.lock() {
-                        guard.has_video = false;
-                        status.store(guard.compute_status() as u8, Ordering::Release);
-                    }
-                }
+            } else {
+                // Defer actual GPU/MF allocation until `should_play == true` so booting behind
+                // a maximized window or lock screen keeps RAM under 10 MB!
+                video_needs_load = true;
             }
         }
 
@@ -1765,7 +1879,7 @@ fn run_player_thread(
             continue;
         }
 
-        // Ensure pipeline exists if wallpaper was re-enabled with an already-configured video.
+        // Lazily create pipeline and load video only when the desktop is actually visible.
         if pipeline.is_none()
             && let Some(path) = active_video.as_deref()
         {
@@ -1778,15 +1892,33 @@ fn run_player_thread(
             ) {
                 Ok(mut p) => {
                     if let Err(err) = p.load_video(path) {
-                        debug_log(&format!("Wallpaper reload error: {err}"));
+                        debug_log(&format!("Wallpaper load error: {err}"));
+                        if let Ok(mut guard) = lock.lock() {
+                            guard.has_video = false;
+                            status.store(guard.compute_status() as u8, Ordering::Release);
+                        }
                     } else {
+                        video_needs_load = false;
                         pipeline = Some(p);
                     }
                 }
                 Err(err) => {
                     debug_log(&format!("GPU pipeline init failed: {err}"));
+                    thread::sleep(Duration::from_millis(500));
                     continue;
                 }
+            }
+        } else if video_needs_load
+            && let (Some(p), Some(path)) = (pipeline.as_mut(), active_video.as_deref())
+        {
+            if let Err(err) = p.load_video(path) {
+                debug_log(&format!("Wallpaper load error: {err}"));
+                if let Ok(mut guard) = lock.lock() {
+                    guard.has_video = false;
+                    status.store(guard.compute_status() as u8, Ordering::Release);
+                }
+            } else {
+                video_needs_load = false;
             }
         }
 
@@ -1800,6 +1932,7 @@ fn run_player_thread(
         if let Err(err) = p.tick_and_render() {
             debug_log(&format!("GPU pipeline error ({err}); recovering"));
             pipeline = None;
+            video_needs_load = active_video.is_some();
             thread::sleep(Duration::from_millis(250));
             continue;
         }

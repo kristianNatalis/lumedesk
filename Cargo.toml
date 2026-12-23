@@ -1,6 +1,6 @@
 [package]
 name = "lumedesk"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 description = "Ultra-Lightweight Windows Live Wallpaper, Fuzzy Quick Launcher & On-Demand UI Template Studio in Pure Rust"
 license = "MIT"
