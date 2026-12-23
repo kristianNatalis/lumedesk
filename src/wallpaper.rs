@@ -79,10 +79,6 @@ pub const WM_APP_MENU_EVENT: u32 = WM_APP + 0x203;
 pub const WM_APP_RELOAD_CONFIG: u32 = WM_APP + 0x204;
 pub const WM_APP_TOGGLE_WP_PAUSE: u32 = WM_APP + 0x205;
 pub const WM_APP_OPEN_GUI: u32 = WM_APP + 0x206;
-pub const WM_APP_FULLSCREEN_CHANGED: u32 = WM_APP + 0x207;
-pub const WM_APP_BAR_WORKSPACE_CLICK: u32 = WM_APP + 0x208;
-pub const WM_APP_WM_EVENT: u32 = WM_APP + 0x209;
-pub const WM_APP_TOGGLE_TILING: u32 = WM_APP + 0x20A;
 pub const WM_APP_ENSURE_WALLPAPER_ZORDER: u32 = WM_APP + 0x20B;
 
 static CLASSES_REGISTERED: AtomicBool = AtomicBool::new(false);
@@ -115,7 +111,7 @@ pub struct DesktopHost {
     pub mode: DesktopMode,
 }
 
-/// Lock-free status indicator exposed to the Top Status Bar.
+/// Lock-free wallpaper playback state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum WallpaperStatus {
@@ -124,28 +120,6 @@ pub enum WallpaperStatus {
     Playing = 2,
     Paused = 3,
     AutoPaused = 4,
-}
-
-impl WallpaperStatus {
-    fn from_u8(val: u8) -> Self {
-        match val {
-            1 => Self::Idle,
-            2 => Self::Playing,
-            3 => Self::Paused,
-            4 => Self::AutoPaused,
-            _ => Self::Disabled,
-        }
-    }
-
-    pub fn bar_label(self) -> &'static str {
-        match self {
-            Self::Disabled => "WP: Off",
-            Self::Idle => "WP: Idle",
-            Self::Playing => "WP: Live",
-            Self::Paused => "WP: Paused",
-            Self::AutoPaused => "WP: Auto-Pause",
-        }
-    }
 }
 
 /// Enables Per-Monitor V2 DPI awareness before any Win32 window is created.
@@ -1558,10 +1532,6 @@ impl WallpaperEngine {
             shared: Arc::clone(&self.shared),
             status: Arc::clone(&self.status),
         }
-    }
-
-    pub fn status(&self) -> WallpaperStatus {
-        WallpaperStatus::from_u8(self.status.load(Ordering::Acquire))
     }
 
     /// Applies updated `[wallpaper]` config dynamically on live-reload without waking an idle

@@ -1,6 +1,5 @@
 #![windows_subsystem = "windows"]
 
-mod bar;
 mod config;
 mod error;
 mod gui;
@@ -11,7 +10,6 @@ mod safety;
 mod template;
 mod tray;
 mod wallpaper;
-mod wm;
 
 use std::env;
 use std::process::Command;
@@ -25,7 +23,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, w};
 
-use crate::bar::TopBar;
 use crate::config::AppConfig;
 use crate::error::{Result, debug_log, init_log, show_error_dialog};
 use crate::hotkey::{HotkeyAction, HotkeyManager};
@@ -33,12 +30,10 @@ use crate::launcher::QuickLauncher;
 use crate::monitor::OcclusionMonitor;
 use crate::tray::{TrayAction, TrayController};
 use crate::wallpaper::{
-    EventBridgeWindow, WM_APP_BAR_WORKSPACE_CLICK, WM_APP_DISPLAY_CHANGED,
-    WM_APP_ENSURE_WALLPAPER_ZORDER, WM_APP_EXPLORER_RESTARTED, WM_APP_FULLSCREEN_CHANGED,
-    WM_APP_MENU_EVENT, WM_APP_OPEN_GUI, WM_APP_RELOAD_CONFIG, WM_APP_TOGGLE_TILING,
-    WM_APP_TOGGLE_WP_PAUSE, WM_APP_WM_EVENT, WallpaperEngine, WallpaperWindow,
+    EventBridgeWindow, WM_APP_DISPLAY_CHANGED, WM_APP_ENSURE_WALLPAPER_ZORDER,
+    WM_APP_EXPLORER_RESTARTED, WM_APP_MENU_EVENT, WM_APP_OPEN_GUI, WM_APP_RELOAD_CONFIG,
+    WM_APP_TOGGLE_WP_PAUSE, WallpaperEngine, WallpaperWindow,
 };
-use crate::wm::{Direction, TilingManager};
 
 const BOOT_STABILIZE_TIMER_FAST: usize = 0x701;
 const BOOT_STABILIZE_TIMER_LATE: usize = 0x702;
@@ -144,8 +139,7 @@ fn main() {
 fn run_daemon(is_autostart: bool) -> Result<()> {
     let mut cfg = AppConfig::load_or_create();
 
-    // Automatically synchronize Windows Startup registry (`HKCU\...\Run\LumeDesk`) with
-    // `cfg.system.run_on_startup` (default `true`) so laptop restarts always restore wallpaper & UI!
+    // Keep Windows Startup registry synchronized with `cfg.system.run_on_startup` (default `true`).
     if let Err(err) = config::set_run_on_startup(cfg.system.run_on_startup) {
         debug_log(&format!("Failed to sync Windows Startup registry: {err}"));
     }
@@ -170,31 +164,16 @@ fn run_daemon(is_autostart: bool) -> Result<()> {
         &cfg.wallpaper,
     )?;
 
-    let mut quick_launcher = QuickLauncher::create(&cfg.bar)?;
+    let mut quick_launcher = QuickLauncher::create(&cfg.theme)?;
 
-    let mut ignored_hwnds = vec![
+    let ignored_hwnds = vec![
         event_bridge.hwnd_raw(),
         wp_window.hwnd_raw(),
         quick_launcher.hwnd_raw(),
     ];
 
-    let mut tiling_wm = TilingManager::new(event_bridge.hwnd(), cfg.tiling.clone(), &ignored_hwnds);
-    let mut top_bar = TopBar::create(
-        cfg.bar.clone(),
-        event_bridge.hwnd_raw(),
-        tiling_wm.bar_snapshot(),
-        wp_engine.status(),
-    )?;
-
-    ignored_hwnds.push(top_bar.hwnd_raw());
-    tiling_wm.set_ignored_hwnds(&ignored_hwnds);
-    if cfg.tiling.enabled {
-        tiling_wm.retile_active_workspace();
-    }
-
     let mut occlusion_monitor = OcclusionMonitor::spawn(
         wp_engine.auto_pause_handle(),
-        event_bridge.hwnd_raw(),
         ignored_hwnds,
         wp_window.screen_rect(),
         cfg.wallpaper.span_all_monitors,
@@ -202,15 +181,11 @@ fn run_daemon(is_autostart: bool) -> Result<()> {
     )?;
 
     let mut hotkeys = HotkeyManager::register_all(event_bridge.hwnd(), &cfg.keybindings);
-    let tray = TrayController::new(
-        cfg.tiling.enabled,
-        config::is_run_on_startup_enabled(),
-        event_bridge.hwnd_raw(),
-    )?;
+    let tray = TrayController::new(config::is_run_on_startup_enabled(), event_bridge.hwnd_raw())?;
 
-    // Schedule two one-shot post-startup stabilization checks (+3.5s and +10s) so late Windows
-    // Explorer / Spotlight wallpaper refreshes during laptop boot never bury our live wallpaper.
-    // SAFETY: One-shot timers attached to our owned `event_bridge` HWND and killed upon firing.
+    // One-shot post-startup stabilization timers (+3.5s and +10s) prevent late Windows boot
+    // theme/Spotlight refreshes from burying the live wallpaper.
+    // SAFETY: One-shot timers attached to our owned `event_bridge` HWND and killed immediately.
     unsafe {
         let _ = SetTimer(
             Some(event_bridge.hwnd()),
@@ -242,18 +217,24 @@ fn run_daemon(is_autostart: bool) -> Result<()> {
 
         if msg.message == WM_HOTKEY && msg.hwnd == event_bridge.hwnd() {
             if let Some(action) = hotkeys.resolve(msg.wParam.0 as i32) {
-                handle_hotkey_action(
-                    action,
-                    &mut cfg,
-                    &mut wp_window,
-                    &mut wp_engine,
-                    &mut tiling_wm,
-                    &mut top_bar,
-                    &mut quick_launcher,
-                    &occlusion_monitor,
-                    &mut hotkeys,
-                    &tray,
-                );
+                match action {
+                    HotkeyAction::ToggleLauncher => quick_launcher.toggle(),
+                    HotkeyAction::ToggleWallpaperPause => {
+                        let paused = wp_engine.toggle_user_pause();
+                        tray.update_wallpaper_paused(paused);
+                    }
+                    HotkeyAction::ReloadConfig => {
+                        reload_all_config(
+                            &mut cfg,
+                            &mut wp_window,
+                            &mut wp_engine,
+                            &quick_launcher,
+                            &occlusion_monitor,
+                            &mut hotkeys,
+                            &tray,
+                        );
+                    }
+                }
             }
             continue;
         }
@@ -264,18 +245,15 @@ fn run_daemon(is_autostart: bool) -> Result<()> {
                     if msg.wParam.0 == BOOT_STABILIZE_TIMER_FAST
                         || msg.wParam.0 == BOOT_STABILIZE_TIMER_LATE =>
                 {
-                    // SAFETY: Cancels one-shot boot stabilization timer so 0 ongoing wakeups occur.
+                    // SAFETY: Cancels one-shot stabilization timer.
                     unsafe {
                         let _ = KillTimer(Some(event_bridge.hwnd()), msg.wParam.0);
                     }
-                    // Also retry loading the configured video if secondary storage mounted late at boot.
                     let should_show = wp_engine.apply_config(&cfg.wallpaper);
                     wp_window.set_visible(should_show);
                     if should_show {
                         wp_window.ensure_z_order();
                     }
-                    top_bar.handle_display_change();
-                    top_bar.update_state(tiling_wm.bar_snapshot(), wp_engine.status());
                     continue;
                 }
                 WM_APP_ENSURE_WALLPAPER_ZORDER => {
@@ -296,14 +274,6 @@ fn run_daemon(is_autostart: bool) -> Result<()> {
                             TrayAction::ToggleWallpaperPause => {
                                 let paused = wp_engine.toggle_user_pause();
                                 tray.update_wallpaper_paused(paused);
-                                top_bar.update_state(tiling_wm.bar_snapshot(), wp_engine.status());
-                            }
-                            TrayAction::ToggleTiling => {
-                                let enabled = tiling_wm.toggle_enabled();
-                                cfg.tiling.enabled = enabled;
-                                let _ = cfg.save();
-                                tray.update_tiling_checked(enabled);
-                                top_bar.update_state(tiling_wm.bar_snapshot(), wp_engine.status());
                             }
                             TrayAction::ToggleRunOnStartup => {
                                 let next = !config::is_run_on_startup_enabled();
@@ -317,8 +287,6 @@ fn run_daemon(is_autostart: bool) -> Result<()> {
                                     &mut cfg,
                                     &mut wp_window,
                                     &mut wp_engine,
-                                    &mut tiling_wm,
-                                    &mut top_bar,
                                     &quick_launcher,
                                     &occlusion_monitor,
                                     &mut hotkeys,
@@ -340,8 +308,6 @@ fn run_daemon(is_autostart: bool) -> Result<()> {
                         &mut cfg,
                         &mut wp_window,
                         &mut wp_engine,
-                        &mut tiling_wm,
-                        &mut top_bar,
                         &quick_launcher,
                         &occlusion_monitor,
                         &mut hotkeys,
@@ -352,42 +318,11 @@ fn run_daemon(is_autostart: bool) -> Result<()> {
                 WM_APP_TOGGLE_WP_PAUSE => {
                     let paused = wp_engine.toggle_user_pause();
                     tray.update_wallpaper_paused(paused);
-                    top_bar.update_state(tiling_wm.bar_snapshot(), wp_engine.status());
-                    continue;
-                }
-                WM_APP_TOGGLE_TILING => {
-                    let enabled = tiling_wm.toggle_enabled();
-                    cfg.tiling.enabled = enabled;
-                    let _ = cfg.save();
-                    tray.update_tiling_checked(enabled);
-                    top_bar.update_state(tiling_wm.bar_snapshot(), wp_engine.status());
                     continue;
                 }
                 WM_APP_OPEN_GUI => {
                     if !gui::focus_existing_gui_window() {
                         spawn_gui_process();
-                    }
-                    continue;
-                }
-                WM_APP_WM_EVENT => {
-                    if tiling_wm.process_pending_events() {
-                        top_bar.update_state(tiling_wm.bar_snapshot(), wp_engine.status());
-                    }
-                    continue;
-                }
-                WM_APP_BAR_WORKSPACE_CLICK => {
-                    let ws = msg.wParam.0;
-                    if (1..=9).contains(&ws) && tiling_wm.switch_workspace(ws) {
-                        top_bar.update_state(tiling_wm.bar_snapshot(), wp_engine.status());
-                    }
-                    continue;
-                }
-                WM_APP_FULLSCREEN_CHANGED => {
-                    let fs_active = msg.wParam.0 != 0 || occlusion_monitor.is_fullscreen_active();
-                    top_bar.set_fullscreen_hidden(fs_active);
-                    tiling_wm.set_fullscreen_active(fs_active);
-                    if !fs_active {
-                        top_bar.update_state(tiling_wm.bar_snapshot(), wp_engine.status());
                     }
                     continue;
                 }
@@ -403,12 +338,10 @@ fn run_daemon(is_autostart: bool) -> Result<()> {
                             cfg.wallpaper.span_all_monitors,
                         );
                     }
-                    top_bar.handle_display_change();
-                    tiling_wm.retile_active_workspace();
                     continue;
                 }
                 WM_APP_EXPLORER_RESTARTED => {
-                    debug_log("Explorer restarted; re-attaching wallpaper and AppBar.");
+                    debug_log("Explorer restarted; re-attaching wallpaper.");
                     if let Ok(new_bounds) = wp_window.reattach() {
                         wp_engine.resize(
                             new_bounds.width.max(1) as u32,
@@ -419,14 +352,13 @@ fn run_daemon(is_autostart: bool) -> Result<()> {
                             cfg.wallpaper.span_all_monitors,
                         );
                     }
-                    top_bar.handle_display_change();
                     continue;
                 }
                 _ => {}
             }
         }
 
-        // SAFETY: Standard Win32 message dispatch for TopBar, Launcher, and Tray windows.
+        // SAFETY: Standard Win32 message dispatch for Quick Launcher and Tray windows.
         unsafe {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
@@ -436,8 +368,6 @@ fn run_daemon(is_autostart: bool) -> Result<()> {
     drop(tray);
     drop(hotkeys);
     drop(quick_launcher);
-    drop(top_bar);
-    drop(tiling_wm);
     occlusion_monitor.shutdown();
     wp_engine.shutdown();
     wp_window.restore_and_destroy();
@@ -448,76 +378,17 @@ fn run_daemon(is_autostart: bool) -> Result<()> {
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
-fn handle_hotkey_action(
-    action: HotkeyAction,
-    cfg: &mut AppConfig,
-    wp_window: &mut WallpaperWindow,
-    wp_engine: &mut WallpaperEngine,
-    tiling_wm: &mut TilingManager,
-    top_bar: &mut TopBar,
-    quick_launcher: &mut QuickLauncher,
-    occlusion_monitor: &OcclusionMonitor,
-    hotkeys: &mut HotkeyManager,
-    tray: &TrayController,
-) {
-    match action {
-        HotkeyAction::FocusLeft => tiling_wm.focus_direction(Direction::Left),
-        HotkeyAction::FocusDown => tiling_wm.focus_direction(Direction::Down),
-        HotkeyAction::FocusUp => tiling_wm.focus_direction(Direction::Up),
-        HotkeyAction::FocusRight => tiling_wm.focus_direction(Direction::Right),
-        HotkeyAction::SwitchWorkspace(ws) => {
-            if tiling_wm.switch_workspace(ws) {
-                top_bar.update_state(tiling_wm.bar_snapshot(), wp_engine.status());
-            }
-        }
-        HotkeyAction::MoveToWorkspace(ws) => {
-            if tiling_wm.move_focused_to_workspace(ws) {
-                top_bar.update_state(tiling_wm.bar_snapshot(), wp_engine.status());
-            }
-        }
-        HotkeyAction::CloseWindow => tiling_wm.close_focused_window(),
-        HotkeyAction::ToggleFloating => {
-            if tiling_wm.toggle_floating_focused() {
-                top_bar.update_state(tiling_wm.bar_snapshot(), wp_engine.status());
-            }
-        }
-        HotkeyAction::ToggleLauncher => quick_launcher.toggle(),
-        HotkeyAction::ToggleWallpaperPause => {
-            let paused = wp_engine.toggle_user_pause();
-            tray.update_wallpaper_paused(paused);
-            top_bar.update_state(tiling_wm.bar_snapshot(), wp_engine.status());
-        }
-        HotkeyAction::ReloadConfig => {
-            reload_all_config(
-                cfg,
-                wp_window,
-                wp_engine,
-                tiling_wm,
-                top_bar,
-                quick_launcher,
-                occlusion_monitor,
-                hotkeys,
-                tray,
-            );
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
 fn reload_all_config(
     cfg: &mut AppConfig,
     wp_window: &mut WallpaperWindow,
     wp_engine: &mut WallpaperEngine,
-    tiling_wm: &mut TilingManager,
-    top_bar: &mut TopBar,
     quick_launcher: &QuickLauncher,
     occlusion_monitor: &OcclusionMonitor,
     hotkeys: &mut HotkeyManager,
     tray: &TrayController,
 ) {
     let next = AppConfig::load_or_create();
-    debug_log("Reloading unified config.toml across all modules.");
+    debug_log("Reloading config.toml across all modules.");
 
     if next.system.run_on_startup != cfg.system.run_on_startup {
         let _ = config::set_run_on_startup(next.system.run_on_startup);
@@ -540,14 +411,9 @@ fn reload_all_config(
     }
     occlusion_monitor.set_auto_pause_enabled(next.wallpaper.auto_pause);
 
-    top_bar.apply_config(next.bar.clone());
-    quick_launcher.apply_theme(&next.bar);
-    tiling_wm.apply_config(next.tiling.clone());
+    quick_launcher.apply_theme(&next.theme);
     hotkeys.reload(&next.keybindings);
-
-    tray.update_tiling_checked(next.tiling.enabled);
     tray.update_startup_checked(config::is_run_on_startup_enabled());
-    top_bar.update_state(tiling_wm.bar_snapshot(), wp_engine.status());
 
     *cfg = next;
     safety::trim_process_working_set();

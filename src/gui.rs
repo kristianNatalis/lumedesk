@@ -9,10 +9,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, w};
 
-use crate::config::{
-    self, AppConfig, BarConfig, BarStyle, TilingLayout, WorkspaceStyle, format_hex_color,
-    parse_hex_color,
-};
+use crate::config::{self, AppConfig, ThemeConfig, format_hex_color, parse_hex_color};
 use crate::error::{AppError, Result};
 use crate::template::{
     UiTemplate, builtin_templates, export_template_to_path, import_google_font_file,
@@ -26,15 +23,13 @@ pub const GUI_WINDOW_TITLE: &str = "LumeDesk Settings";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SettingsTab {
     Wallpaper,
-    Tiling,
-    TemplatesAndAppearance,
+    TemplatesAndTheme,
     System,
 }
 
 struct SettingsApp {
     tab: SettingsTab,
     cfg: AppConfig,
-    new_ignore_app: String,
     paste_buffer: String,
     paste_name: String,
     save_as_name: String,
@@ -46,27 +41,25 @@ struct SettingsApp {
 impl SettingsApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let mut cfg = AppConfig::load_or_create();
-        // Keep checkbox aligned with actual Windows Registry state if already present,
-        // otherwise use `cfg.system.run_on_startup` (default `true`).
         if config::is_run_on_startup_enabled() {
             cfg.system.run_on_startup = true;
         }
-        apply_dynamic_egui_theme(&cc.egui_ctx, &cfg.bar);
-        apply_custom_egui_font(&cc.egui_ctx, cfg.bar.custom_font_path.as_deref());
+        apply_dynamic_egui_theme(&cc.egui_ctx, &cfg.theme);
+        apply_custom_egui_font(&cc.egui_ctx, cfg.theme.custom_font_path.as_deref());
 
-        let save_as_name = cfg.bar.template_name.clone();
-        let applied_font_path = cfg.bar.custom_font_path.clone();
+        let save_as_name = cfg.theme.template_name.clone();
+        let applied_font_path = cfg.theme.custom_font_path.clone();
 
         Self {
             tab: SettingsTab::Wallpaper,
             cfg,
-            new_ignore_app: String::new(),
             paste_buffer: String::new(),
             paste_name: "Google Imported Theme".into(),
             save_as_name,
             saved_templates: list_saved_templates(),
             applied_font_path,
-            status_note: "Ready — import UI templates from Google or customize live.".into(),
+            status_note: "Ready — customize your live wallpaper or import UI templates from Google."
+                .into(),
         }
     }
 
@@ -75,10 +68,10 @@ impl SettingsApp {
     }
 
     fn sync_egui_look(&mut self, ctx: &egui::Context) {
-        apply_dynamic_egui_theme(ctx, &self.cfg.bar);
-        if self.applied_font_path != self.cfg.bar.custom_font_path {
-            apply_custom_egui_font(ctx, self.cfg.bar.custom_font_path.as_deref());
-            self.applied_font_path = self.cfg.bar.custom_font_path.clone();
+        apply_dynamic_egui_theme(ctx, &self.cfg.theme);
+        if self.applied_font_path != self.cfg.theme.custom_font_path {
+            apply_custom_egui_font(ctx, self.cfg.theme.custom_font_path.as_deref());
+            self.applied_font_path = self.cfg.theme.custom_font_path.clone();
         }
     }
 
@@ -89,7 +82,7 @@ impl SettingsApp {
                 let _ = self.cfg.save();
                 let _ = notify_daemon(WM_APP_RELOAD_CONFIG);
                 self.status_note = if enabled {
-                    "Enabled Windows Startup — wallpaper & UI will auto-restore after laptop restart."
+                    "Enabled Windows Startup — wallpaper will auto-restore after laptop restart."
                         .into()
                 } else {
                     "Disabled Windows Startup auto-launch.".into()
@@ -112,8 +105,7 @@ impl SettingsApp {
                     self.status_note = "Saved config.toml and live-reloaded daemon.".into();
                 } else {
                     self.status_note =
-                        "Saved config.toml (launch LumeDesk daemon to see live desktop changes)."
-                            .into();
+                        "Saved config.toml (launch lumedesk.exe to activate wallpaper).".into();
                 }
             }
             Err(err) => {
@@ -126,10 +118,7 @@ impl SettingsApp {
         tpl.apply_to_config(&mut self.cfg);
         self.save_as_name = tpl.name.clone();
         self.apply_and_reload(ctx);
-        self.status_note = format!(
-            "Applied UI template '{}' ({}).",
-            tpl.name, tpl.source_format
-        );
+        self.status_note = format!("Applied UI template '{}' ({}).", tpl.name, tpl.source_format);
     }
 
     fn draw_wallpaper_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -142,7 +131,7 @@ impl SettingsApp {
         );
         ui.add_space(10.0);
 
-        let card = CardTheme::from_bar(&self.cfg.bar);
+        let card = CardTheme::from_theme(&self.cfg.theme);
         section_card(ui, card, |ui| {
             let mut startup = self.cfg.system.run_on_startup;
             if ui
@@ -214,7 +203,6 @@ impl SettingsApp {
 
         ui.add_space(10.0);
 
-        let card = CardTheme::from_bar(&self.cfg.bar);
         section_card(ui, card, |ui| {
             ui.horizontal(|ui| {
                 ui.label("FPS Cap:");
@@ -248,110 +236,18 @@ impl SettingsApp {
         });
     }
 
-    fn draw_tiling_tab(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Tiling Window Manager & Layout");
+    fn draw_templates_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.heading("UI Templates & Theme Studio");
         ui.label(
             egui::RichText::new(
-                "Event-driven tiling (SetWinEventHook + DeferWindowPos) with 9 Virtual Workspaces.",
+                "Pick any theme or font from Google (Windows Terminal JSON, VS Code JSON, CSS, Base16 YAML, Alacritty TOML, Coolors Hex, or Google Fonts .ttf) to style LumeDesk Settings & Quick Launcher.",
             )
             .weak(),
         );
         ui.add_space(10.0);
 
-        let card = CardTheme::from_bar(&self.cfg.bar);
-        section_card(ui, card, |ui| {
-            ui.checkbox(&mut self.cfg.tiling.enabled, "Enable Tiling Window Manager");
-            ui.add_space(6.0);
-
-            ui.horizontal(|ui| {
-                ui.label("Layout Algorithm:");
-                ui.selectable_value(
-                    &mut self.cfg.tiling.layout,
-                    TilingLayout::Bsp,
-                    "BSP (Spiral Split)",
-                );
-                ui.selectable_value(
-                    &mut self.cfg.tiling.layout,
-                    TilingLayout::MasterStack,
-                    "Master-Stack",
-                );
-            });
-
-            ui.add_space(6.0);
-            ui.add(
-                egui::Slider::new(&mut self.cfg.tiling.inner_gap, 0..=32)
-                    .text("Inner Gap")
-                    .suffix(" px"),
-            );
-            ui.add(
-                egui::Slider::new(&mut self.cfg.tiling.outer_gap, 0..=40)
-                    .text("Outer Gap")
-                    .suffix(" px"),
-            );
-            ui.add(
-                egui::Slider::new(&mut self.cfg.tiling.master_ratio, 0.35..=0.75)
-                    .text("Master Split Ratio"),
-            );
-        });
-
-        ui.add_space(10.0);
-
-        let card = CardTheme::from_bar(&self.cfg.bar);
-        section_card(ui, card, |ui| {
-            ui.label(egui::RichText::new("Ignore / Floating Applications (.exe)").strong());
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.new_ignore_app)
-                        .hint_text("e.g. Discord.exe or Spotify.exe")
-                        .desired_width(240.0),
-                );
-                if ui.button("Add").clicked() {
-                    let trimmed = self.new_ignore_app.trim();
-                    if !trimmed.is_empty()
-                        && !self
-                            .cfg
-                            .tiling
-                            .ignore_apps
-                            .iter()
-                            .any(|x| x.eq_ignore_ascii_case(trimmed))
-                    {
-                        self.cfg.tiling.ignore_apps.push(trimmed.to_string());
-                        self.new_ignore_app.clear();
-                    }
-                }
-            });
-
-            ui.add_space(6.0);
-            let mut remove_idx: Option<usize> = None;
-            egui::ScrollArea::vertical().max_height(150.0).show(ui, |ui| {
-                for (idx, app) in self.cfg.tiling.ignore_apps.iter().enumerate() {
-                    ui.horizontal(|ui| {
-                        ui.monospace(app);
-                        if ui.small_button("Remove").clicked() {
-                            remove_idx = Some(idx);
-                        }
-                    });
-                }
-            });
-            if let Some(idx) = remove_idx {
-                self.cfg.tiling.ignore_apps.remove(idx);
-            }
-        });
-    }
-
-    fn draw_templates_and_appearance_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        ui.heading("UI Templates & Appearance");
-        ui.label(
-            egui::RichText::new(
-                "Pick any theme/UI template or font from Google (Windows Terminal JSON, VS Code JSON, Waybar/YASB CSS, Base16 YAML, Alacritty TOML, Coolors Hex, or Google Fonts .ttf) and import it straight into LumeDesk.",
-            )
-            .weak(),
-        );
-        ui.add_space(10.0);
-
-        // 1. Google / Community UI Template Importer Card
-        let card = CardTheme::from_bar(&self.cfg.bar);
+        // 1. Google / Community UI Template Importer
+        let card = CardTheme::from_theme(&self.cfg.theme);
         section_card(ui, card, |ui| {
             ui.label(
                 egui::RichText::new("1. Find & Import UI Templates from Google")
@@ -370,9 +266,6 @@ impl SettingsApp {
                 }
                 if ui.small_button("Coolors Palettes").clicked() {
                     open_url_or_path("https://coolors.co/palettes/trending");
-                }
-                if ui.small_button("Waybar / YASB CSS (GitHub)").clicked() {
-                    open_url_or_path("https://www.google.com/search?q=waybar+OR+yasb+theme+css+github");
                 }
                 if ui.small_button("Google Fonts (.ttf)").clicked() {
                     open_url_or_path("https://fonts.google.com/");
@@ -436,11 +329,11 @@ impl SettingsApp {
                 {
                     match import_google_font_file(&font_file) {
                         Ok((saved_path, family_name)) => {
-                            self.cfg.bar.custom_font_path = Some(saved_path);
-                            self.cfg.bar.font_family = family_name.clone();
+                            self.cfg.theme.custom_font_path = Some(saved_path);
+                            self.cfg.theme.font_family = family_name.clone();
                             self.apply_and_reload(ctx);
                             self.status_note =
-                                format!("Loaded Google Font '{family_name}' across UI & Bar.");
+                                format!("Loaded Google Font '{family_name}' across UI & Launcher.");
                         }
                         Err(err) => {
                             self.status_note = format!("Font import failed: {err}");
@@ -448,11 +341,11 @@ impl SettingsApp {
                     }
                 }
 
-                if self.cfg.bar.custom_font_path.is_some()
+                if self.cfg.theme.custom_font_path.is_some()
                     && ui.button("Reset Font to Segoe UI").clicked()
                 {
-                    self.cfg.bar.custom_font_path = None;
-                    self.cfg.bar.font_family = "Segoe UI".into();
+                    self.cfg.theme.custom_font_path = None;
+                    self.cfg.theme.font_family = "Segoe UI".into();
                     self.apply_and_reload(ctx);
                 }
             });
@@ -496,7 +389,7 @@ impl SettingsApp {
                             .desired_rows(5)
                             .desired_width(f32::INFINITY)
                             .hint_text(
-                                "Paste Windows Terminal JSON, VS Code theme JSON, Waybar/YASB CSS, Base16 YAML, or #RRGGBB hex codes here...",
+                                "Paste Windows Terminal JSON, VS Code theme JSON, CSS, Base16 YAML, or #RRGGBB hex codes here...",
                             ),
                     );
                 });
@@ -504,8 +397,8 @@ impl SettingsApp {
 
         ui.add_space(10.0);
 
-        // 2. Template Gallery (Saved User Templates + Built-in Starter Templates)
-        let card = CardTheme::from_bar(&self.cfg.bar);
+        // 2. Template Gallery
+        let card = CardTheme::from_theme(&self.cfg.theme);
         let mut pending_apply: Option<UiTemplate> = None;
         let mut pending_delete: Option<PathBuf> = None;
 
@@ -517,7 +410,7 @@ impl SettingsApp {
                         .size(15.0),
                 );
                 ui.label(
-                    egui::RichText::new(format!("(Active: {})", self.cfg.bar.template_name))
+                    egui::RichText::new(format!("(Active: {})", self.cfg.theme.template_name))
                         .weak(),
                 );
             });
@@ -530,13 +423,9 @@ impl SettingsApp {
                         draw_color_swatches(ui, tpl);
                         ui.strong(&tpl.name);
                         ui.label(
-                            egui::RichText::new(format!(
-                                "[{} • {}]",
-                                tpl.style.label(),
-                                tpl.source_format
-                            ))
-                            .small()
-                            .weak(),
+                            egui::RichText::new(format!("[{}]", tpl.source_format))
+                                .small()
+                                .weak(),
                         );
                         if ui.small_button("Apply").clicked() {
                             pending_apply = Some(tpl.clone());
@@ -550,16 +439,11 @@ impl SettingsApp {
                 ui.separator();
             }
 
-            ui.label(egui::RichText::new("Built-in Layout & Theme Templates:").strong());
+            ui.label(egui::RichText::new("Built-in UI Templates:").strong());
             for tpl in builtin_templates() {
                 ui.horizontal(|ui| {
                     draw_color_swatches(ui, &tpl);
                     ui.label(&tpl.name);
-                    ui.label(
-                        egui::RichText::new(format!("[{}]", tpl.style.label()))
-                            .small()
-                            .weak(),
-                    );
                     if ui.small_button("Apply").clicked() {
                         pending_apply = Some(tpl);
                     }
@@ -581,10 +465,10 @@ impl SettingsApp {
                     } else {
                         self.save_as_name.trim().to_string()
                     };
-                    let tpl = UiTemplate::from_bar_config(&self.cfg.bar, &name);
+                    let tpl = UiTemplate::from_theme_config(&self.cfg.theme, &name);
                     match save_template_to_library(&tpl) {
                         Ok(_) => {
-                            self.cfg.bar.template_name = name.clone();
+                            self.cfg.theme.template_name = name.clone();
                             self.refresh_saved_templates();
                             self.status_note = format!("Saved '{name}' to your Template Gallery.");
                         }
@@ -601,8 +485,10 @@ impl SettingsApp {
                         .add_filter("JSON Template (*.json)", &["json"])
                         .save_file()
                 {
-                    let tpl =
-                        UiTemplate::from_bar_config(&self.cfg.bar, &self.cfg.bar.template_name);
+                    let tpl = UiTemplate::from_theme_config(
+                        &self.cfg.theme,
+                        &self.cfg.theme.template_name,
+                    );
                     match export_template_to_path(&tpl, &out_path) {
                         Ok(()) => {
                             self.status_note =
@@ -632,125 +518,40 @@ impl SettingsApp {
 
         ui.add_space(10.0);
 
-        // 3. Fine-Grained UI Layout, Colors & Font Controls
-        let card = CardTheme::from_bar(&self.cfg.bar);
+        // 3. Fine-Tune Colors & Typography
+        let card = CardTheme::from_theme(&self.cfg.theme);
         let mut theme_edited = false;
         section_card(ui, card, |ui| {
             ui.label(
-                egui::RichText::new("3. Fine-Tune Layout, Colors & Typography")
+                egui::RichText::new("3. Fine-Tune Colors & Typography")
                     .strong()
                     .size(15.0),
             );
-            ui.add_space(4.0);
+            ui.add_space(6.0);
 
-            ui.checkbox(&mut self.cfg.bar.enabled, "Enable Native Top Status Bar");
-            ui.add_space(4.0);
-
-            ui.horizontal_wrapped(|ui| {
-                ui.label("Bar UI Layout:");
-                theme_edited |= ui
-                    .selectable_value(
-                        &mut self.cfg.bar.style,
-                        BarStyle::DockedFull,
-                        "Docked Full",
-                    )
-                    .changed();
-                theme_edited |= ui
-                    .selectable_value(
-                        &mut self.cfg.bar.style,
-                        BarStyle::FloatingPill,
-                        "Floating Pill",
-                    )
-                    .changed();
-                theme_edited |= ui
-                    .selectable_value(
-                        &mut self.cfg.bar.style,
-                        BarStyle::SegmentedIslands,
-                        "3 Islands (YASB/Hyprland)",
-                    )
-                    .changed();
-            });
-
-            ui.horizontal_wrapped(|ui| {
-                ui.label("Workspace Style:");
-                ui.selectable_value(
-                    &mut self.cfg.bar.ws_style,
-                    WorkspaceStyle::Numbers,
-                    "1 2 3",
-                );
-                ui.selectable_value(
-                    &mut self.cfg.bar.ws_style,
-                    WorkspaceStyle::Roman,
-                    "I II III",
-                );
-                ui.selectable_value(
-                    &mut self.cfg.bar.ws_style,
-                    WorkspaceStyle::Dots,
-                    "● ◉ ○",
-                );
-                ui.selectable_value(
-                    &mut self.cfg.bar.ws_style,
-                    WorkspaceStyle::Kanji,
-                    "一 二 三",
-                );
-            });
+            theme_edited |= color_row(ui, "Background:", &mut self.cfg.theme.bg_color);
+            theme_edited |= color_row(ui, "Surface / Card:", &mut self.cfg.theme.surface_color);
+            theme_edited |= color_row(ui, "Foreground Text:", &mut self.cfg.theme.fg_color);
+            theme_edited |= color_row(ui, "Accent:", &mut self.cfg.theme.accent_color);
+            theme_edited |= color_row(ui, "Border:", &mut self.cfg.theme.border_color);
 
             ui.add_space(6.0);
-            theme_edited |= color_row(ui, "Background:", &mut self.cfg.bar.bg_color);
-            theme_edited |= color_row(ui, "Surface / Card:", &mut self.cfg.bar.surface_color);
-            theme_edited |= color_row(ui, "Foreground Text:", &mut self.cfg.bar.fg_color);
-            theme_edited |= color_row(ui, "Accent:", &mut self.cfg.bar.accent_color);
-            theme_edited |=
-                color_row(ui, "Active Workspace:", &mut self.cfg.bar.active_ws_color);
-            theme_edited |= color_row(ui, "Border:", &mut self.cfg.bar.border_color);
-
-            ui.add_space(6.0);
-            ui.add(
-                egui::Slider::new(&mut self.cfg.bar.height, 24..=48)
-                    .text("Bar Height")
-                    .suffix(" px"),
-            );
-            let mut opacity_pct = (self.cfg.bar.opacity as f32 / 255.0 * 100.0).round() as u32;
-            if ui
-                .add(
-                    egui::Slider::new(&mut opacity_pct, 40..=100)
-                        .text("Opacity")
-                        .suffix("%"),
-                )
-                .changed()
-            {
-                self.cfg.bar.opacity = ((opacity_pct as f32 / 100.0) * 255.0).round() as u8;
-            }
             theme_edited |= ui
                 .add(
-                    egui::Slider::new(&mut self.cfg.bar.corner_radius, 0.0..=20.0)
+                    egui::Slider::new(&mut self.cfg.theme.corner_radius, 0.0..=20.0)
                         .text("Corner Radius")
                         .suffix(" px"),
                 )
                 .changed();
-            ui.add(
-                egui::Slider::new(&mut self.cfg.bar.border_width, 0.0..=3.0)
-                    .text("Border Width")
-                    .suffix(" px"),
-            );
-            if self.cfg.bar.style != BarStyle::DockedFull {
-                ui.add(
-                    egui::Slider::new(&mut self.cfg.bar.margin_x, 0..=48)
-                        .text("Side Margin")
-                        .suffix(" px"),
-                );
-                ui.add(
-                    egui::Slider::new(&mut self.cfg.bar.margin_top, 0..=20)
-                        .text("Top Floating Gap")
-                        .suffix(" px"),
-                );
-            }
 
             ui.horizontal(|ui| {
                 ui.label("Font Family:");
-                ui.add(egui::TextEdit::singleline(&mut self.cfg.bar.font_family).desired_width(180.0));
                 ui.add(
-                    egui::Slider::new(&mut self.cfg.bar.font_size, 10.0..=18.0)
+                    egui::TextEdit::singleline(&mut self.cfg.theme.font_family)
+                        .desired_width(180.0),
+                );
+                ui.add(
+                    egui::Slider::new(&mut self.cfg.theme.font_size, 10.0..=18.0)
                         .text("Size")
                         .suffix(" pt"),
                 );
@@ -758,7 +559,7 @@ impl SettingsApp {
         });
 
         if theme_edited {
-            apply_dynamic_egui_theme(ctx, &self.cfg.bar);
+            apply_dynamic_egui_theme(ctx, &self.cfg.theme);
         }
     }
 
@@ -766,13 +567,13 @@ impl SettingsApp {
         ui.heading("System & Keyboard Shortcuts");
         ui.label(
             egui::RichText::new(
-                "Startup persistence, config directory access, and global Linux-style hotkey reference.",
+                "Startup persistence, config directory access, and non-intrusive hotkeys.",
             )
             .weak(),
         );
         ui.add_space(10.0);
 
-        let card = CardTheme::from_bar(&self.cfg.bar);
+        let card = CardTheme::from_theme(&self.cfg.theme);
         section_card(ui, card, |ui| {
             let mut startup = self.cfg.system.run_on_startup;
             if ui
@@ -803,19 +604,13 @@ impl SettingsApp {
 
         ui.add_space(10.0);
 
-        let card = CardTheme::from_bar(&self.cfg.bar);
         section_card(ui, card, |ui| {
             ui.label(egui::RichText::new("Global Shortcuts").strong());
             ui.add_space(4.0);
             let shortcuts = [
-                ("Alt + H / J / K / L", "Focus Left / Down / Up / Right tiled window"),
-                ("Alt + 1 .. 9", "Switch to Virtual Workspace 1 – 9"),
-                ("Alt + Shift + 1 .. 9", "Move focused window to Workspace 1 – 9"),
-                ("Alt + Q", "Close focused window"),
-                ("Alt + F", "Toggle Floating mode for focused window"),
-                ("Alt + Space", "Open / close Quick App Launcher"),
+                ("Alt + Space", "Open / close Quick App Launcher (fuzzy search)"),
                 ("Alt + P", "Pause / Resume Live Wallpaper"),
-                ("Alt + Shift + R", "Hot-reload config.toml and re-tile"),
+                ("Alt + Shift + R", "Hot-reload config.toml live"),
             ];
             egui::Grid::new("shortcuts_grid")
                 .num_columns(2)
@@ -835,16 +630,15 @@ impl SettingsApp {
 impl eframe::App for SettingsApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        let [ac_r, ac_g, ac_b] = parse_hex_color(&self.cfg.bar.accent_color);
+        let [ac_r, ac_g, ac_b] = parse_hex_color(&self.cfg.theme.accent_color);
         let accent_c32 = egui::Color32::from_rgb(ac_r, ac_g, ac_b);
-        let [bg_r, bg_g, bg_b] = parse_hex_color(&self.cfg.bar.bg_color);
-        let btn_text_c32 = if (0.2126 * ac_r as f32 + 0.7152 * ac_g as f32 + 0.0722 * ac_b as f32)
-            > 140.0
-        {
-            egui::Color32::from_rgb(bg_r.min(20), bg_g.min(25), bg_b.min(35))
-        } else {
-            egui::Color32::WHITE
-        };
+        let [bg_r, bg_g, bg_b] = parse_hex_color(&self.cfg.theme.bg_color);
+        let btn_text_c32 =
+            if (0.2126 * ac_r as f32 + 0.7152 * ac_g as f32 + 0.0722 * ac_b as f32) > 140.0 {
+                egui::Color32::from_rgb(bg_r.min(20), bg_g.min(25), bg_b.min(35))
+            } else {
+                egui::Color32::WHITE
+            };
 
         egui::Panel::left("lumedesk_sidebar")
             .resizable(false)
@@ -858,7 +652,7 @@ impl eframe::App for SettingsApp {
                         .color(accent_c32),
                 );
                 ui.label(
-                    egui::RichText::new(format!("Theme: {}", self.cfg.bar.template_name))
+                    egui::RichText::new(format!("Theme: {}", self.cfg.theme.template_name))
                         .small()
                         .weak(),
                 );
@@ -867,12 +661,11 @@ impl eframe::App for SettingsApp {
                 ui.add_space(8.0);
 
                 nav_button(ui, &mut self.tab, SettingsTab::Wallpaper, "Wallpaper");
-                nav_button(ui, &mut self.tab, SettingsTab::Tiling, "Tiling & Layout");
                 nav_button(
                     ui,
                     &mut self.tab,
-                    SettingsTab::TemplatesAndAppearance,
-                    "UI Templates & Bar",
+                    SettingsTab::TemplatesAndTheme,
+                    "UI Templates & Theme",
                 );
                 nav_button(ui, &mut self.tab, SettingsTab::System, "System & Shortcuts");
 
@@ -907,7 +700,8 @@ impl eframe::App for SettingsApp {
                             self.cfg = AppConfig::default();
                             self.sync_egui_look(&ctx);
                             self.status_note =
-                                "Defaults restored in editor — click Apply & Reload to save.".into();
+                                "Defaults restored in editor — click Apply & Reload to save."
+                                    .into();
                         }
                     });
                 });
@@ -919,10 +713,7 @@ impl eframe::App for SettingsApp {
                 ui.add_space(6.0);
                 match self.tab {
                     SettingsTab::Wallpaper => self.draw_wallpaper_tab(ui, &ctx),
-                    SettingsTab::Tiling => self.draw_tiling_tab(ui),
-                    SettingsTab::TemplatesAndAppearance => {
-                        self.draw_templates_and_appearance_tab(ui, &ctx);
-                    }
+                    SettingsTab::TemplatesAndTheme => self.draw_templates_tab(ui, &ctx),
                     SettingsTab::System => self.draw_system_tab(ui),
                 }
                 ui.add_space(8.0);
@@ -949,20 +740,16 @@ struct CardTheme {
 }
 
 impl CardTheme {
-    fn from_bar(bar: &BarConfig) -> Self {
+    fn from_theme(theme: &ThemeConfig) -> Self {
         Self {
-            surface: parse_hex_color(&bar.surface_color),
-            border: parse_hex_color(&bar.border_color),
-            radius: bar.corner_radius.clamp(4.0, 16.0) as u8,
+            surface: parse_hex_color(&theme.surface_color),
+            border: parse_hex_color(&theme.border_color),
+            radius: theme.corner_radius.clamp(4.0, 16.0) as u8,
         }
     }
 }
 
-fn section_card(
-    ui: &mut egui::Ui,
-    theme: CardTheme,
-    add_contents: impl FnOnce(&mut egui::Ui),
-) {
+fn section_card(ui: &mut egui::Ui, theme: CardTheme, add_contents: impl FnOnce(&mut egui::Ui)) {
     let [sr, sg, sb] = theme.surface;
     let [br, bg, bb] = theme.border;
 
@@ -981,7 +768,7 @@ fn section_card(
 }
 
 fn draw_color_swatches(ui: &mut egui::Ui, tpl: &UiTemplate) {
-    for hex in [&tpl.bg_color, &tpl.accent_color, &tpl.active_ws_color, &tpl.fg_color] {
+    for hex in [&tpl.bg_color, &tpl.accent_color, &tpl.surface_color, &tpl.fg_color] {
         let [r, g, b] = parse_hex_color(hex);
         let (rect, _) = ui.allocate_exact_size(egui::vec2(13.0, 13.0), egui::Sense::hover());
         ui.painter()
@@ -1008,12 +795,11 @@ fn color_row(ui: &mut egui::Ui, label: &str, hex: &mut String) -> bool {
     changed
 }
 
-/// Applies the active UI Template's color palette & rounding directly to the Settings GUI window!
-fn apply_dynamic_egui_theme(ctx: &egui::Context, bar: &BarConfig) {
-    let [bg_r, bg_g, bg_b] = parse_hex_color(&bar.bg_color);
-    let [sf_r, sf_g, sf_b] = parse_hex_color(&bar.surface_color);
-    let [fg_r, fg_g, fg_b] = parse_hex_color(&bar.fg_color);
-    let [ac_r, ac_g, ac_b] = parse_hex_color(&bar.accent_color);
+fn apply_dynamic_egui_theme(ctx: &egui::Context, theme: &ThemeConfig) {
+    let [bg_r, bg_g, bg_b] = parse_hex_color(&theme.bg_color);
+    let [sf_r, sf_g, sf_b] = parse_hex_color(&theme.surface_color);
+    let [fg_r, fg_g, fg_b] = parse_hex_color(&theme.fg_color);
+    let [ac_r, ac_g, ac_b] = parse_hex_color(&theme.accent_color);
 
     let is_light =
         (0.2126 * bg_r as f32 + 0.7152 * bg_g as f32 + 0.0722 * bg_b as f32) > 150.0;
@@ -1044,7 +830,6 @@ fn apply_dynamic_egui_theme(ctx: &egui::Context, bar: &BarConfig) {
     ctx.set_visuals(visuals);
 }
 
-/// Dynamically loads a user-imported `.ttf` / `.otf` Google Font into `egui`!
 fn apply_custom_egui_font(ctx: &egui::Context, font_path: Option<&Path>) {
     let mut fonts = egui::FontDefinitions::default();
     if let Some(path) = font_path
@@ -1081,7 +866,6 @@ fn open_url_or_path(target: &str) {
     }
 }
 
-/// Brings an already-open `LumeDesk Settings` GUI window to the foreground if one exists.
 pub fn focus_existing_gui_window() -> bool {
     let mut wide: Vec<u16> = GUI_WINDOW_TITLE.encode_utf16().collect();
     wide.push(0);
@@ -1098,12 +882,11 @@ pub fn focus_existing_gui_window() -> bool {
     false
 }
 
-/// Launches the on-demand `eframe`/`egui` Settings GUI (`lumedesk.exe --gui`).
 pub fn run_settings_gui() -> Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([840.0, 620.0])
-            .with_min_inner_size([700.0, 500.0])
+            .with_inner_size([820.0, 590.0])
+            .with_min_inner_size([680.0, 480.0])
             .with_title(GUI_WINDOW_TITLE),
         ..Default::default()
     };

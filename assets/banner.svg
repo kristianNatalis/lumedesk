@@ -18,7 +18,7 @@
       <stop offset="100%" stop-color="#A78BFA"/>
     </linearGradient>
     <linearGradient id="wp" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#0C4A6E"/>
+      <stop offset="0%" stop-color="#082F49"/>
       <stop offset="50%" stop-color="#1E1B4B"/>
       <stop offset="100%" stop-color="#4C1D95"/>
     </linearGradient>
@@ -32,20 +32,18 @@
 
   <!-- Left Brand Block -->
   <g transform="translate(56, 58)">
-    <!-- Logo badge -->
+    <!-- Play Emblem Logo Badge -->
     <rect x="0" y="0" width="54" height="54" rx="13" fill="url(#accent)"/>
-    <rect x="11" y="11" width="16" height="32" rx="3" fill="#FFFFFF" fill-opacity="0.95"/>
-    <rect x="30" y="11" width="13" height="14" rx="3" fill="#FFFFFF" fill-opacity="0.95"/>
-    <rect x="30" y="29" width="13" height="14" rx="3" fill="#FFFFFF" fill-opacity="0.95"/>
+    <polygon points="21,15 41,27 21,39" fill="#FFFFFF" fill-opacity="0.96"/>
 
     <text x="72" y="38" fill="#F8FAFC" font-family="Segoe UI, Inter, system-ui, sans-serif" font-size="42" font-weight="800" letter-spacing="-1">LumeDesk</text>
-    <text x="2" y="92" fill="#94A3B8" font-family="Segoe UI, Inter, system-ui, sans-serif" font-size="20" font-weight="500">All-in-One Windows Desktop Suite in Pure Rust</text>
-    <text x="2" y="122" fill="#64748B" font-family="Segoe UI, Inter, system-ui, sans-serif" font-size="15">GPU Live Wallpaper • BSP/Master-Stack Tiling WM • Direct2D Bar • Quick Launcher • On-Demand GUI</text>
+    <text x="2" y="92" fill="#94A3B8" font-family="Segoe UI, Inter, system-ui, sans-serif" font-size="20" font-weight="500">Ultra-Lightweight Windows Live Wallpaper &amp; Quick Launcher</text>
+    <text x="2" y="122" fill="#64748B" font-family="Segoe UI, Inter, system-ui, sans-serif" font-size="15">Pure Rust • Direct3D 11 + Media Foundation • Smart Game Auto-Pause • On-Demand GUI</text>
 
     <!-- Metric Pills -->
     <g transform="translate(0, 152)" font-family="Segoe UI, Consolas, monospace" font-size="13" font-weight="700">
       <rect x="0" y="0" width="128" height="34" rx="8" fill="#1E293B" stroke="#38BDF8" stroke-opacity="0.45"/>
-      <text x="64" y="22" text-anchor="middle" fill="#38BDF8">4.5 MB .exe</text>
+      <text x="64" y="22" text-anchor="middle" fill="#38BDF8">4.4 MB .exe</text>
 
       <rect x="140" y="0" width="134" height="34" rx="8" fill="#1E293B" stroke="#34D399" stroke-opacity="0.45"/>
       <text x="207" y="22" text-anchor="middle" fill="#34D399">&lt; 15 MB RAM</text>
@@ -57,74 +55,72 @@
       <text x="511" y="22" text-anchor="middle" fill="#F9A8D4">Zero WebView</text>
     </g>
 
-    <text x="2" y="224" fill="#475569" font-family="Consolas, monospace" font-size="13">Windows 10 &amp; Windows 11 (24H2 / 25H2 / 26H2 Ready) • Direct3D 11 + Media Foundation + Direct2D</text>
+    <text x="2" y="224" fill="#475569" font-family="Consolas, monospace" font-size="13">Windows 10 &amp; Windows 11 (24H2 / 25H2 / 26H2 Ready) • Clean Native Desktop • No Clutter</text>
   </g>
 
-  <!-- Right Desktop Mockup Illustration -->
+  <!-- Right Desktop Mockup Illustration (Clean Desktop + Live Wallpaper + Floating Quick Launcher + Theme Card) -->
   <g transform="translate(690, 44)">
     <!-- Monitor Frame -->
     <rect x="0" y="0" width="460" height="272" rx="14" fill="url(#wp)" stroke="#38BDF8" stroke-opacity="0.4" stroke-width="1.5"/>
 
-    <!-- Subtle Live Wallpaper Aurora Waves -->
-    <ellipse cx="140" cy="180" rx="140" ry="70" fill="#38BDF8" fill-opacity="0.16"/>
-    <ellipse cx="340" cy="120" rx="130" ry="65" fill="#A855F7" fill-opacity="0.22"/>
+    <!-- Live Video Wallpaper Ambient Aurora & Motion Waves -->
+    <ellipse cx="145" cy="185" rx="155" ry="78" fill="#38BDF8" fill-opacity="0.20"/>
+    <ellipse cx="340" cy="95" rx="140" ry="72" fill="#A855F7" fill-opacity="0.26"/>
+    <ellipse cx="260" cy="215" rx="120" ry="45" fill="#F472B6" fill-opacity="0.14"/>
 
-    <!-- Top 3 Segmented Islands Status Bar -->
-    <g transform="translate(12, 10)" font-family="Segoe UI, Consolas, monospace" font-size="10" font-weight="700">
-      <!-- Left Island -->
-      <rect x="0" y="0" width="134" height="24" rx="7" fill="#0F172A" fill-opacity="0.92" stroke="#38BDF8" stroke-opacity="0.5"/>
-      <rect x="7" y="4" width="18" height="16" rx="4" fill="#0EA5E9"/>
-      <text x="16" y="15.5" text-anchor="middle" fill="#FFFFFF">1</text>
-      <text x="34" y="15.5" fill="#CBD5E1">2</text>
-      <text x="49" y="15.5" fill="#64748B">3</text>
-      <text x="64" y="15.5" fill="#64748B">4</text>
-      <rect x="82" y="4" width="44" height="16" rx="4" fill="#38BDF8" fill-opacity="0.2"/>
-      <text x="104" y="15.5" text-anchor="middle" fill="#38BDF8">BSP</text>
-
-      <!-- Center Island -->
-      <rect x="148" y="0" width="118" height="24" rx="7" fill="#0F172A" fill-opacity="0.92" stroke="#A78BFA" stroke-opacity="0.45"/>
-      <text x="207" y="15.5" text-anchor="middle" fill="#E2E8F0">Terminal — Rust</text>
-
-      <!-- Right Island -->
-      <rect x="280" y="0" width="156" height="24" rx="7" fill="#0F172A" fill-opacity="0.92" stroke="#38BDF8" stroke-opacity="0.5"/>
-      <text x="358" y="15.5" text-anchor="middle" fill="#E2E8F0">WP: Live | 6MB | 08:05</text>
+    <!-- Minimal Desktop Icons on Left -->
+    <g transform="translate(18, 22)" opacity="0.85">
+      <rect x="0" y="0" width="22" height="22" rx="5" fill="#E2E8F0" fill-opacity="0.22" stroke="#94A3B8" stroke-opacity="0.4"/>
+      <rect x="3" y="27" width="16" height="3" rx="1.5" fill="#CBD5E1" fill-opacity="0.6"/>
+      <rect x="0" y="42" width="22" height="22" rx="5" fill="#38BDF8" fill-opacity="0.25" stroke="#38BDF8" stroke-opacity="0.5"/>
+      <rect x="3" y="69" width="16" height="3" rx="1.5" fill="#CBD5E1" fill-opacity="0.6"/>
     </g>
 
-    <!-- BSP Tiled Windows with Clean Gaps -->
-    <!-- Master Left Pane -->
-    <g transform="translate(14, 46)">
-      <rect x="0" y="0" width="236" height="212" rx="9" fill="#0F172A" fill-opacity="0.88" stroke="#38BDF8" stroke-opacity="0.65" stroke-width="1.3"/>
-      <circle cx="14" cy="14" r="4" fill="#F87171"/>
-      <circle cx="28" cy="14" r="4" fill="#FBBF24"/>
-      <circle cx="42" cy="14" r="4" fill="#34D399"/>
-      <text x="14" y="44" fill="#38BDF8" font-family="Consolas, monospace" font-size="11">$ cargo build --release</text>
-      <text x="14" y="64" fill="#94A3B8" font-family="Consolas, monospace" font-size="10.5">Compiling lumedesk v0.1.0</text>
-      <text x="14" y="84" fill="#34D399" font-family="Consolas, monospace" font-size="10.5">Finished optimized [4.5 MB]</text>
-      <rect x="14" y="106" width="208" height="1" fill="#1E293B"/>
-      <text x="14" y="128" fill="#C4B5FD" font-family="Consolas, monospace" font-size="10.5">RAM: 6.5 MB Private WS</text>
-      <text x="14" y="148" fill="#38BDF8" font-family="Consolas, monospace" font-size="10.5">GPU: 0% (Game Auto-Pause)</text>
-      <text x="14" y="168" fill="#94A3B8" font-family="Consolas, monospace" font-size="10.5">Mode: Win11 RaisedProgman</text>
+    <!-- Live Badge Top-Right -->
+    <g transform="translate(316, 16)" font-family="Segoe UI, Consolas, monospace" font-size="10" font-weight="700">
+      <rect x="0" y="0" width="128" height="24" rx="12" fill="#0F172A" fill-opacity="0.85" stroke="#34D399" stroke-opacity="0.55"/>
+      <circle cx="15" cy="12" r="4" fill="#34D399"/>
+      <text x="27" y="15.5" fill="#E2E8F0">4K MP4 • 6.5 MB</text>
     </g>
 
-    <!-- Top-Right Tiled Pane -->
-    <g transform="translate(260, 46)">
-      <rect x="0" y="0" width="186" height="101" rx="9" fill="#0F172A" fill-opacity="0.86" stroke="#A78BFA" stroke-opacity="0.45"/>
-      <text x="14" y="24" fill="#C4B5FD" font-family="Segoe UI, sans-serif" font-size="11" font-weight="700">UI Templates Gallery</text>
-      <rect x="14" y="36" width="158" height="18" rx="4" fill="#1E293B"/>
-      <circle cx="26" cy="45" r="4" fill="#38BDF8"/>
-      <text x="38" y="49" fill="#E2E8F0" font-family="Segoe UI, sans-serif" font-size="9.5">Hyprland Mocha Islands</text>
-      <rect x="14" y="60" width="158" height="18" rx="4" fill="#1E293B"/>
-      <circle cx="26" cy="69" r="4" fill="#F472B6"/>
-      <text x="38" y="73" fill="#E2E8F0" font-family="Segoe UI, sans-serif" font-size="9.5">1-Click Clipboard Import</text>
+    <!-- Centered Floating Quick Launcher (Alt+Space) -->
+    <g transform="translate(68, 52)">
+      <rect x="0" y="0" width="324" height="106" rx="12" fill="#0F172A" fill-opacity="0.93" stroke="#38BDF8" stroke-opacity="0.65" stroke-width="1.3"/>
+      <rect x="12" y="12" width="300" height="28" rx="7" fill="#1E293B" stroke="#38BDF8" stroke-opacity="0.5"/>
+      <text x="24" y="30" fill="#F8FAFC" font-family="Consolas, monospace" font-size="11.5">&gt; code_</text>
+      <text x="252" y="30" fill="#64748B" font-family="Segoe UI, sans-serif" font-size="9.5">Alt + Space</text>
+
+      <rect x="12" y="48" width="300" height="22" rx="6" fill="#0EA5E9" fill-opacity="0.22"/>
+      <text x="24" y="63" fill="#F8FAFC" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="600">Visual Studio Code</text>
+      <text x="254" y="63" fill="#38BDF8" font-family="Consolas, monospace" font-size="9.5">Launch ↵</text>
+
+      <text x="24" y="88" fill="#94A3B8" font-family="Segoe UI, sans-serif" font-size="10">Windows Terminal</text>
     </g>
 
-    <!-- Bottom-Right Tiled Pane -->
-    <g transform="translate(260, 157)">
-      <rect x="0" y="0" width="186" height="101" rx="9" fill="#0F172A" fill-opacity="0.86" stroke="#34D399" stroke-opacity="0.45"/>
-      <text x="14" y="24" fill="#34D399" font-family="Segoe UI, sans-serif" font-size="11" font-weight="700">Quick Launcher</text>
-      <rect x="14" y="36" width="158" height="22" rx="5" fill="#1E293B" stroke="#38BDF8" stroke-opacity="0.5"/>
-      <text x="22" y="50" fill="#F8FAFC" font-family="Consolas, monospace" font-size="10">&gt; code_</text>
-      <text x="22" y="76" fill="#94A3B8" font-family="Segoe UI, sans-serif" font-size="9.5">Visual Studio Code</text>
+    <!-- Bottom Compact Cards: Settings GUI & Theme Importer -->
+    <g transform="translate(22, 174)">
+      <rect x="0" y="0" width="202" height="58" rx="10" fill="#0F172A" fill-opacity="0.88" stroke="#A78BFA" stroke-opacity="0.5"/>
+      <text x="14" y="23" fill="#C4B5FD" font-family="Segoe UI, sans-serif" font-size="11" font-weight="700">1-Click Theme Importer</text>
+      <text x="14" y="42" fill="#94A3B8" font-family="Segoe UI, sans-serif" font-size="9.5">JSON • CSS • Base16 • Google Fonts</text>
     </g>
+
+    <g transform="translate(236, 174)">
+      <rect x="0" y="0" width="202" height="58" rx="10" fill="#0F172A" fill-opacity="0.88" stroke="#34D399" stroke-opacity="0.5"/>
+      <text x="14" y="23" fill="#34D399" font-family="Segoe UI, sans-serif" font-size="11" font-weight="700">Smart Fullscreen Pause</text>
+      <text x="14" y="42" fill="#94A3B8" font-family="Segoe UI, sans-serif" font-size="9.5">0% CPU/GPU in Games &amp; Apps</text>
+    </g>
+
+    <!-- Native Windows 11 Taskbar Mock -->
+    <rect x="0" y="246" width="460" height="26" rx="0" fill="#0B1120" fill-opacity="0.88"/>
+    <g transform="translate(182, 252)">
+      <rect x="0" y="0" width="14" height="14" rx="3" fill="#38BDF8"/>
+      <rect x="22" y="0" width="14" height="14" rx="3" fill="#334155"/>
+      <rect x="44" y="0" width="14" height="14" rx="3" fill="#334155"/>
+      <rect x="66" y="0" width="14" height="14" rx="3" fill="#334155"/>
+      <rect x="88" y="0" width="14" height="14" rx="3" fill="#334155"/>
+    </g>
+    <!-- System Tray LumeDesk Dot -->
+    <circle cx="412" cy="259" r="4" fill="#38BDF8"/>
+    <text x="424" y="263" fill="#CBD5E1" font-family="Segoe UI, sans-serif" font-size="9">08:05</text>
   </g>
 </svg>

@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 use std::ffi::c_void;
 use std::panic;
 use std::sync::{LazyLock, Mutex};
@@ -9,46 +8,24 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::ProcessStatus::K32EmptyWorkingSet;
 use windows::Win32::System::Threading::GetCurrentProcess;
-use windows::Win32::UI::Shell::{ABM_REMOVE, APPBARDATA, SHAppBarMessage};
 use windows::Win32::UI::WindowsAndMessaging::{
     DestroyWindow, IsWindow, SPI_GETDESKWALLPAPER, SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE,
-    SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetParent, ShowWindow,
-    SystemParametersInfoW,
+    SW_HIDE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetParent, ShowWindow, SystemParametersInfoW,
 };
 
 use crate::error::debug_log;
 
 #[derive(Default)]
 struct SafetyRegistry {
-    hidden_windows: HashSet<isize>,
     wallpaper_hwnd: Option<isize>,
     wallpaper_parent: Option<isize>,
     wallpaper_workerw: Option<isize>,
-    appbar_hwnd: Option<isize>,
 }
 
 static SAFETY: LazyLock<Mutex<SafetyRegistry>> =
     LazyLock::new(|| Mutex::new(SafetyRegistry::default()));
 
-/// Registers a window that was hidden by a Virtual Workspace so crash/exit recovery always restores it.
-pub fn register_hidden_window(hwnd: HWND) {
-    if !hwnd.0.is_null()
-        && let Ok(mut reg) = SAFETY.lock()
-    {
-        reg.hidden_windows.insert(hwnd.0 as isize);
-    }
-}
-
-/// Unregisters a window once it has been shown again or destroyed.
-pub fn unregister_hidden_window(hwnd: HWND) {
-    if !hwnd.0.is_null()
-        && let Ok(mut reg) = SAFETY.lock()
-    {
-        reg.hidden_windows.remove(&(hwnd.0 as isize));
-    }
-}
-
-/// Registers the active wallpaper host handles for emergency teardown and wallpaper refresh.
+/// Registers the active wallpaper host handles for emergency teardown and static wallpaper refresh.
 pub fn register_wallpaper_handles(
     wallpaper_hwnd: HWND,
     parent: HWND,
@@ -61,7 +38,7 @@ pub fn register_wallpaper_handles(
     }
 }
 
-/// Clears wallpaper handles once `WallpaperWindow` has already completed normal cleanup.
+/// Clears wallpaper handles once `WallpaperWindow` has completed normal cleanup.
 pub fn clear_wallpaper_handles() {
     if let Ok(mut reg) = SAFETY.lock() {
         reg.wallpaper_hwnd = None;
@@ -70,82 +47,35 @@ pub fn clear_wallpaper_handles() {
     }
 }
 
-/// Registers the Top Bar AppBar HWND so `ABM_REMOVE` is guaranteed on panic or shutdown.
-pub fn register_appbar_hwnd(hwnd: HWND) {
-    if !hwnd.0.is_null()
-        && let Ok(mut reg) = SAFETY.lock()
-    {
-        reg.appbar_hwnd = Some(hwnd.0 as isize);
-    }
-}
-
-/// Unregisters the Top Bar AppBar HWND after normal removal.
-pub fn clear_appbar_hwnd() {
-    if let Ok(mut reg) = SAFETY.lock() {
-        reg.appbar_hwnd = None;
-    }
-}
-
-/// Installs a global panic hook (runs even under `panic = "abort"`) that guarantees all hidden
-/// workspace windows are revealed, AppBar space is released, and `WorkerW` wallpaper is refreshed.
+/// Installs a global panic hook (runs even under `panic = "abort"`) ensuring `WorkerW`
+/// is always detached and Windows' static wallpaper is cleanly restored on unexpected exit.
 pub fn install_panic_hook() {
     panic::set_hook(Box::new(|info| {
-        debug_log(&format!("PANIC intercepted — restoring desktop state: {info}"));
+        debug_log(&format!("PANIC intercepted — restoring desktop wallpaper: {info}"));
         emergency_restore_desktop();
     }));
 }
 
-/// Restores all tracked desktop resources safely. Idempotent and safe to call on normal exit or crash.
+/// Detaches the wallpaper surface and refreshes Windows' static wallpaper safely.
 pub fn emergency_restore_desktop() {
-    let (hidden, wp_hwnd, wp_parent, wp_workerw, appbar_hwnd) = {
+    let (wp_hwnd, wp_parent, wp_workerw) = {
         match SAFETY.lock() {
-            Ok(mut reg) => {
-                let hidden: Vec<isize> = reg.hidden_windows.drain().collect();
-                let wp_hwnd = reg.wallpaper_hwnd.take();
-                let wp_parent = reg.wallpaper_parent.take();
-                let wp_workerw = reg.wallpaper_workerw.take();
-                let appbar = reg.appbar_hwnd.take();
-                (hidden, wp_hwnd, wp_parent, wp_workerw, appbar)
-            }
+            Ok(mut reg) => (
+                reg.wallpaper_hwnd.take(),
+                reg.wallpaper_parent.take(),
+                reg.wallpaper_workerw.take(),
+            ),
             Err(poisoned) => {
                 let mut reg = poisoned.into_inner();
-                let hidden: Vec<isize> = reg.hidden_windows.drain().collect();
-                let wp_hwnd = reg.wallpaper_hwnd.take();
-                let wp_parent = reg.wallpaper_parent.take();
-                let wp_workerw = reg.wallpaper_workerw.take();
-                let appbar = reg.appbar_hwnd.take();
-                (hidden, wp_hwnd, wp_parent, wp_workerw, appbar)
+                (
+                    reg.wallpaper_hwnd.take(),
+                    reg.wallpaper_parent.take(),
+                    reg.wallpaper_workerw.take(),
+                )
             }
         }
     };
 
-    // 1. Immediately restore every window hidden by Virtual Workspaces (`SW_SHOW`).
-    for raw in hidden {
-        let hwnd = HWND(raw as *mut c_void);
-        // SAFETY: Validated via `IsWindow` before calling `ShowWindow`.
-        unsafe {
-            if IsWindow(Some(hwnd)).as_bool() {
-                let _ = ShowWindow(hwnd, SW_SHOW);
-                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-            }
-        }
-    }
-
-    // 2. Release Top Bar reserved screen strip via `SHAppBarMessage(ABM_REMOVE)`.
-    if let Some(raw) = appbar_hwnd {
-        let hwnd = HWND(raw as *mut c_void);
-        let mut abd = APPBARDATA {
-            cbSize: size_of::<APPBARDATA>() as u32,
-            hWnd: hwnd,
-            ..Default::default()
-        };
-        // SAFETY: Valid `APPBARDATA` structure for releasing AppBar registration.
-        unsafe {
-            let _ = SHAppBarMessage(ABM_REMOVE, &mut abd);
-        }
-    }
-
-    // 3. Hide/detach wallpaper surface and refresh Windows' static wallpaper.
     if let Some(raw) = wp_hwnd {
         let hwnd = HWND(raw as *mut c_void);
         // SAFETY: Detaches and destroys our owned wallpaper window if still alive.

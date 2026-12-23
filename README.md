@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/banner.svg" alt="LumeDesk — All-in-One Windows Desktop Suite in Pure Rust" width="100%"/>
+  <img src="assets/banner.svg" alt="LumeDesk — Ultra-Lightweight Windows Live Wallpaper & Quick Launcher in Pure Rust" width="100%"/>
 </p>
 
 <p align="center">
@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <b>Turn Windows 10 &amp; 11 into an ultra-fast Linux-style riced desktop + GPU live wallpaper — in a single ~4.5 MB standalone <code>.exe</code> using &lt; 15 MB RAM.</b>
+  <b>Ultra-lightweight GPU Live Wallpaper, Quick App Launcher &amp; UI Theme Importer for Windows 10 &amp; 11 — in a single ~4.4 MB standalone <code>.exe</code> using &lt; 15 MB RAM.</b>
 </p>
 
 <p align="center">
@@ -36,26 +36,25 @@
 
 ## ✨ Why LumeDesk?
 
-Most Windows customization setups force you to stack **3–4 separate heavy apps** (Wallpaper Engine / Lively + Komorebi / GlazeWM + YASB / Rainmeter + Electron settings dashboards) that eat **300–700 MB RAM** and hundreds of megabytes of disk space.
+Most live wallpaper apps on Windows bundle Chromium, WebView2, Electron, or FFmpeg DLLs — eating **150–400 MB of RAM** and slowing down games.
 
-**LumeDesk replaces all of them with one pure-Rust Win32 executable:**
+**LumeDesk is written in 100% pure Rust + native Win32 APIs and stays completely out of your way:**
 
-- **🎬 GPU Live Wallpaper (Zero External DLLs)** — Hardware-accelerated `.mp4` playback via **Windows Media Foundation + Direct3D 11** (`IMFMediaEngine` + `IMFDXGIDeviceManager` + `IDXGISwapChain1`). Works on both classic Windows 10/11 `WorkerW` and **Windows 11 24H2 / 25H2 / 26H2 Raised Desktop (`Progman`)**, with automatic boot persistence & Z-order recovery after restarts.
-- **🧩 Event-Driven Tiling Window Manager** — Zero-CPU idle hooking (`SetWinEventHook`), atomic window movement (`BeginDeferWindowPos`) with invisible 7px DWM border compensation, **BSP** & **Master-Stack** layouts, customizable inner/outer gaps, and **9 Virtual Workspaces**.
-- **📊 Native Direct2D + DirectWrite Top Status Bar** — Docked via `SHAppBarMessage` with 3 visual styles (**Docked Full**, **Floating Pill**, and **3 Segmented Islands**), clickable workspace pills (`1 2 3`, `I II III`, `● ◉ ○`, `一 二 三`), active window title, live wallpaper status, CPU/RAM/Battery, and Clock.
-- **⚡ Instant Fuzzy Quick Launcher (`Alt + Space`)** — One-time async Start Menu `.lnk` indexer with fast fuzzy search and `ShellExecuteW` launching. Direct2D surface is freed immediately on dismiss.
-- **🎨 Universal UI Template & Google Font Importer** — Grab themes directly from Google / GitHub (Windows Terminal JSON, VS Code JSON, Waybar/YASB CSS, Base16 YAML, Alacritty TOML, Hex palettes, and `.ttf`/`.otf` Google Fonts) and import them in **1 click from your clipboard**.
+- **🎬 GPU Live Wallpaper (Zero External DLLs)** — Hardware-accelerated `.mp4` playback via **Windows Media Foundation + Direct3D 11** (`IMFMediaEngine` + `IMFDXGIDeviceManager` + `IDXGISwapChain1`). Works on both classic Windows 10/11 `WorkerW` and **Windows 11 24H2 / 25H2 / 26H2 Raised Desktop (`Progman`)**, with automatic boot persistence & Z-order recovery across restarts.
+- **🎮 Smart Fullscreen Auto-Pause (`0%` CPU & GPU in Games)** — Automatically pauses video decoding, calls `IDXGIDevice3::Trim()`, and puts the render thread to sleep on a `Condvar` whenever a fullscreen game or maximized app covers the desktop (`SHQueryUserNotificationState` + DWM occlusion check). Resumes seamlessly the moment your desktop is visible again.
+- **⚡ Unobtrusive Fuzzy Quick Launcher (`Alt + Space`)** — One-time async Start Menu `.lnk` indexer with instant fuzzy search and `ShellExecuteW` launching. Direct2D resources are freed immediately on dismiss, leaving your normal Windows workflow completely untouched.
+- **🎨 Universal UI Template & Google Font Importer** — Grab color themes directly from Google / GitHub (Windows Terminal JSON, VS Code JSON, CSS, Base16 YAML, Alacritty TOML, Hex palettes, and `.ttf`/`.otf` Google Fonts) and import them in **1 click from your clipboard** to style both the Settings Dashboard and Quick Launcher.
 - **🧠 Dual-Mode Zero-Overhead Settings GUI (`--gui`)** — Modern `eframe`/`egui` dashboard runs strictly in an on-demand child process. Closing Settings frees **100% of GUI & OpenGL RAM** immediately.
-- **🛡️ Safety Panic Hook & Fullscreen Auto-Pause** — Automatically drops GPU/CPU to **0%** and hides the Top Bar during fullscreen games (`SHQueryUserNotificationState` + DWM occlusion check). Even on a crash, a global panic hook immediately reveals all hidden workspace windows, unregisters the AppBar, and restores your desktop wallpaper.
+- **🛡️ Clean Desktop Safety Hook** — Even on an unexpected exit or panic, a global recovery hook cleanly detaches the wallpaper surface and refreshes your native Windows desktop.
 
 ---
 
 ## 📊 Real-World Benchmarks (Windows 11 26H2)
 
-| Metric | **LumeDesk** | Typical Multi-App / Electron Stack |
+| Metric | **LumeDesk v0.2** | Typical Electron / WebView Wallpaper Apps |
 | :--- | :---: | :---: |
-| **Single Standalone Binary (`.exe`)** | **~4.5 MB** *(zero external DLLs)* | 150 – 450 MB |
-| **Daemon RAM *(Task Manager Private Working Set)*** | **~6.5 – 18 MB** *(even with 4K MP4 loaded!)* | 250 – 700 MB |
+| **Single Standalone Binary (`.exe`)** | **~4.4 MB** *(zero external DLLs)* | 120 – 350 MB |
+| **Daemon RAM *(Task Manager Private Working Set)*** | **~6.5 – 15 MB** *(even with 4K MP4 loaded!)* | 150 – 450 MB |
 | **Settings GUI RAM When Closed** | **0 MB** *(separate `--gui` process exits cleanly)* | Permanently resident |
 | **CPU / GPU During Fullscreen Games** | **0% CPU / 0% GPU** *(Condvar sleep + DXGI Trim)* | 2 – 8% |
 | **WebView2 / Chromium / FFmpeg / MPV Required?** | **None** *(100% native Windows APIs)* | Required |
@@ -65,19 +64,19 @@ Most Windows customization setups force you to stack **3–4 separate heavy apps
 ## 🏗️ Dual-Mode Low-RAM Architecture
 
 ```text
-                        lumedesk.exe (~4.5 MB)
+                        lumedesk.exe (~4.4 MB)
                                   │
            ┌──────────────────────┴──────────────────────┐
            │ Default (Daemon)                            │ --gui (On-Demand)
            ▼                                             ▼
 ┌────────────────────────────────────────┐   ┌────────────────────────────────────┐
-│ Background Daemon (< 20 MB RAM)        │   │ Modern Settings & Template GUI     │
+│ Background Daemon (< 15 MB RAM)        │   │ Modern Settings & Template GUI     │
 │ • Pure Win32 blocking GetMessageW loop │   │ • eframe / egui (glow, no wgpu)    │
 │ • NEVER initializes egui or OpenGL     │   │ • Live-adopts active UI template   │
 │ • Lazy GPU D3D11 + MF Video Engine     │◄──┤ • 1-Click Clipboard Theme Import   │
-│ • SetWinEventHook Tiling WM + 9 WS     │IPC│ • Writes unified config.toml       │
-│ • Direct2D Top Bar & Fuzzy Launcher    │   │ • Sends WM_APP_RELOAD_CONFIG       │
-│ • Auto-Pause + K32EmptyWorkingSet      │   │ • Exits on close → 0 MB RAM left   │
+│ • Direct2D Fuzzy Launcher (Alt+Space)  │IPC│ • Writes unified config.toml       │
+│ • Auto-Pause + DXGI Trim + WS Trim     │   │ • Sends WM_APP_RELOAD_CONFIG       │
+│ • Boot persistence & Z-order recovery  │   │ • Exits on close → 0 MB RAM left   │
 └────────────────────────────────────────┘   └────────────────────────────────────┘
 ```
 
@@ -85,13 +84,13 @@ Most Windows customization setups force you to stack **3–4 separate heavy apps
 
 ## 🎨 Import Any UI Template from Google
 
-Open **Settings (`lumedesk.exe --gui`) → UI Templates & Bar** to customize or import any community theme you find online:
+Open **Settings (`lumedesk.exe --gui`) → UI Templates & Theme** to customize or import any community theme you find online:
 
 | Format Found on Google / GitHub | Supported Sources | How to Import |
 | :--- | :--- | :--- |
 | **Windows Terminal JSON** | `windowsterminalthemes.dev`, Gogh, GitHub | Copy JSON → click **1-Click Import from Clipboard** |
 | **VS Code Color Theme (`.json`)** | GitHub / VS Code themes | Download `.json` → **Import Template File...** |
-| **Waybar / YASB / Web CSS (`.css`)** | `@define-color`, `--bg`, `border-radius`, `font-family` | Copy CSS or download `.css` → Import |
+| **Web / Waybar / YASB CSS (`.css`)** | `@define-color`, `--bg`, `border-radius`, `font-family` | Copy CSS or download `.css` → Import |
 | **Base16 / Tinted-Theming (`.yaml`/`.toml`)** | `tinted-theming.github.io/tinted-gallery` | Copy/download scheme → Import |
 | **Alacritty Themes (`.toml`)** | Alacritty community themes | Import `.toml` directly |
 | **Any Hex Palette** | `coolors.co`, Lospec, blog posts | Copy `#RRGGBB` codes → **1-Click Import from Clipboard** |
@@ -103,16 +102,13 @@ All imported templates are automatically saved to `%USERPROFILE%\.config\lumedes
 
 ## ⌨️ Keyboard Shortcuts
 
+LumeDesk keeps hotkeys minimal and non-intrusive so they never clash with your editor, browser, or normal Windows window management:
+
 | Shortcut | Action |
 | :--- | :--- |
-| `Alt + H / J / K / L` | Focus Left / Down / Up / Right tiled window |
-| `Alt + 1 .. 9` | Switch to Virtual Workspace `1` – `9` *(or click pills on Top Bar)* |
-| `Alt + Shift + 1 .. 9` | Move currently focused window to Workspace `1` – `9` |
-| `Alt + Q` | Gracefully close focused window (`WM_CLOSE`) |
-| `Alt + F` | Toggle Floating / Tiled state on focused window |
 | `Alt + Space` | Open / close Quick App Launcher (fuzzy search) |
 | `Alt + P` | Pause / Resume Live Wallpaper |
-| `Alt + Shift + R` | Live-reload `config.toml` and re-tile active workspace |
+| `Alt + Shift + R` | Live-reload `config.toml` |
 
 ---
 
@@ -146,42 +142,19 @@ muted = true
 auto_pause = true
 span_all_monitors = false
 
-[tiling]
-enabled = true
-layout = "bsp" # "bsp" or "master_stack"
-inner_gap = 8
-outer_gap = 10
-master_ratio = 0.55
-ignore_apps = ["lumedesk.exe", "Taskmgr.exe", "CalculatorApp.exe", "SnippingTool.exe"]
-
-[bar]
-enabled = true
-template_name = "Hyprland Mocha Islands"
-style = "segmented_islands" # "docked_full", "floating_pill", or "segmented_islands"
-ws_style = "dots" # "numbers", "roman", "dots", or "kanji"
-height = 32
-opacity = 242
+[theme]
+template_name = "Catppuccin Mocha"
 corner_radius = 12.0
 border_width = 1.2
-margin_x = 14
-margin_top = 6
 bg_color = "#1E1E2E"
 surface_color = "#313244"
 fg_color = "#CDD6F4"
 accent_color = "#CBA6F7"
-active_ws_color = "#89B4FA"
 border_color = "#CBA6F7"
 font_family = "Segoe UI"
 font_size = 13.0
-update_interval_secs = 2
 
 [keybindings]
-focus_left = "Alt+H"
-focus_down = "Alt+J"
-focus_up = "Alt+K"
-focus_right = "Alt+L"
-close_window = "Alt+Q"
-toggle_floating = "Alt+F"
 open_launcher = "Alt+Space"
 toggle_wallpaper_pause = "Alt+P"
 reload_config = "Alt+Shift+R"

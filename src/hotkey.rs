@@ -3,30 +3,21 @@ use std::collections::HashMap;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey,
-    UnregisterHotKey, VK_0, VK_1, VK_9, VK_A, VK_ESCAPE, VK_F1, VK_RETURN, VK_SPACE, VK_TAB,
-    VK_Z,
+    UnregisterHotKey, VK_0, VK_9, VK_A, VK_ESCAPE, VK_F1, VK_RETURN, VK_SPACE, VK_TAB, VK_Z,
 };
 
 use crate::config::KeybindingsConfig;
 use crate::error::debug_log;
 
-/// Logical actions triggered by global Win32 `WM_HOTKEY` messages.
+/// Non-intrusive global hotkeys (zero window-management hijacking).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HotkeyAction {
-    FocusLeft,
-    FocusDown,
-    FocusUp,
-    FocusRight,
-    SwitchWorkspace(usize),
-    MoveToWorkspace(usize),
-    CloseWindow,
-    ToggleFloating,
     ToggleLauncher,
     ToggleWallpaperPause,
     ReloadConfig,
 }
 
-/// Manages global Win32 hotkeys bound to `EventBridgeWindow` and automatically unregisters on Drop.
+/// Manages global Win32 hotkeys bound to `EventBridgeWindow` and unregisters cleanly on Drop.
 pub struct HotkeyManager {
     hwnd: HWND,
     actions: HashMap<i32, HotkeyAction>,
@@ -42,7 +33,6 @@ impl HotkeyManager {
         mgr
     }
 
-    /// Re-registers all hotkeys from the latest `[keybindings]` config section.
     pub fn reload(&mut self, cfg: &KeybindingsConfig) {
         self.unregister_all();
 
@@ -64,12 +54,6 @@ impl HotkeyManager {
             }
         };
 
-        bind(&cfg.focus_left, "Alt+H", HotkeyAction::FocusLeft);
-        bind(&cfg.focus_down, "Alt+J", HotkeyAction::FocusDown);
-        bind(&cfg.focus_up, "Alt+K", HotkeyAction::FocusUp);
-        bind(&cfg.focus_right, "Alt+L", HotkeyAction::FocusRight);
-        bind(&cfg.close_window, "Alt+Q", HotkeyAction::CloseWindow);
-        bind(&cfg.toggle_floating, "Alt+F", HotkeyAction::ToggleFloating);
         bind(&cfg.open_launcher, "Alt+Space", HotkeyAction::ToggleLauncher);
         bind(
             &cfg.toggle_wallpaper_pause,
@@ -77,38 +61,6 @@ impl HotkeyManager {
             HotkeyAction::ToggleWallpaperPause,
         );
         bind(&cfg.reload_config, "Alt+Shift+R", HotkeyAction::ReloadConfig);
-
-        // Virtual Workspaces 1..=9 (`Alt + 1..9` switch, `Alt + Shift + 1..9` move active window).
-        for ws in 1usize..=9 {
-            let vk = VK_1.0 as u32 + (ws as u32 - 1);
-
-            let switch_id = next_id;
-            next_id += 1;
-            // SAFETY: Registers `Alt + <1..9>` global hotkey.
-            if unsafe { RegisterHotKey(Some(self.hwnd), switch_id, MOD_ALT | MOD_NOREPEAT, vk) }
-                .is_ok()
-            {
-                self.actions
-                    .insert(switch_id, HotkeyAction::SwitchWorkspace(ws));
-            }
-
-            let move_id = next_id;
-            next_id += 1;
-            // SAFETY: Registers `Alt + Shift + <1..9>` global hotkey.
-            if unsafe {
-                RegisterHotKey(
-                    Some(self.hwnd),
-                    move_id,
-                    MOD_ALT | MOD_SHIFT | MOD_NOREPEAT,
-                    vk,
-                )
-            }
-            .is_ok()
-            {
-                self.actions
-                    .insert(move_id, HotkeyAction::MoveToWorkspace(ws));
-            }
-        }
 
         debug_log(&format!(
             "Registered {} global hotkeys",
@@ -137,7 +89,7 @@ impl Drop for HotkeyManager {
     }
 }
 
-/// Parses human-readable hotkey specs like `"Alt+H"`, `"Alt+Shift+R"`, `"Alt+Space"`, `"Ctrl+Alt+P"`.
+/// Parses human-readable hotkey specs like `"Alt+Space"`, `"Alt+P"`, `"Alt+Shift+R"`.
 pub fn parse_hotkey(spec: &str) -> Option<(HOT_KEY_MODIFIERS, u32)> {
     let mut mods = HOT_KEY_MODIFIERS(0);
     let mut key_token: Option<&str> = None;

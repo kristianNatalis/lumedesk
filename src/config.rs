@@ -14,100 +14,11 @@ use crate::error::{AppError, Result};
 const RUN_SUBKEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 const STARTUP_VALUE_NAME: PCWSTR = w!("LumeDesk");
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum TilingLayout {
-    #[default]
-    Bsp,
-    MasterStack,
-}
-
-impl TilingLayout {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Bsp => "BSP",
-            Self::MasterStack => "STACK",
-        }
-    }
-}
-
-/// Visual layout geometry for the Top Status Bar (customizable via UI Templates).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum BarStyle {
-    #[default]
-    DockedFull,
-    FloatingPill,
-    SegmentedIslands,
-}
-
-impl BarStyle {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::DockedFull => "Docked Full-Width",
-            Self::FloatingPill => "Floating Rounded Pill",
-            Self::SegmentedIslands => "3 Segmented Islands (YASB / Hyprland)",
-        }
-    }
-}
-
-/// Workspace indicator glyph style for Virtual Workspaces 1..=9.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum WorkspaceStyle {
-    #[default]
-    Numbers,
-    Roman,
-    Dots,
-    Kanji,
-}
-
-impl WorkspaceStyle {
-    pub fn format_ws(self, ws_one_based: usize, is_active: bool, is_occupied: bool) -> String {
-        match self {
-            Self::Numbers => ws_one_based.to_string(),
-            Self::Roman => match ws_one_based {
-                1 => "I",
-                2 => "II",
-                3 => "III",
-                4 => "IV",
-                5 => "V",
-                6 => "VI",
-                7 => "VII",
-                8 => "VIII",
-                _ => "IX",
-            }
-            .to_string(),
-            Self::Dots => {
-                if is_active {
-                    "●".to_string()
-                } else if is_occupied {
-                    "◉".to_string()
-                } else {
-                    "○".to_string()
-                }
-            }
-            Self::Kanji => match ws_one_based {
-                1 => "一",
-                2 => "二",
-                3 => "三",
-                4 => "四",
-                5 => "五",
-                6 => "六",
-                7 => "七",
-                8 => "八",
-                _ => "九",
-            }
-            .to_string(),
-        }
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SystemConfig {
     /// Automatically launch LumeDesk daemon at Windows sign-in (`true` by default so live
-    /// wallpapers and ricing persist across laptop restarts out of the box).
+    /// wallpapers persist seamlessly across laptop restarts).
     pub run_on_startup: bool,
 }
 
@@ -143,96 +54,35 @@ impl Default for WallpaperConfig {
     }
 }
 
+/// Visual theme configuration styling the on-demand Settings GUI and Quick Launcher (`Alt+Space`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
-pub struct TilingConfig {
-    pub enabled: bool,
-    pub layout: TilingLayout,
-    pub inner_gap: i32,
-    pub outer_gap: i32,
-    pub master_ratio: f32,
-    pub ignore_apps: Vec<String>,
-    pub ignore_classes: Vec<String>,
-}
-
-impl Default for TilingConfig {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            layout: TilingLayout::Bsp,
-            inner_gap: 8,
-            outer_gap: 10,
-            master_ratio: 0.55,
-            ignore_apps: vec![
-                "lumedesk.exe".into(),
-                "Taskmgr.exe".into(),
-                "CalculatorApp.exe".into(),
-                "SnippingTool.exe".into(),
-                "ScreenClippingHost.exe".into(),
-                "LockApp.exe".into(),
-                "SearchHost.exe".into(),
-                "StartMenuExperienceHost.exe".into(),
-                "ShellExperienceHost.exe".into(),
-            ],
-            ignore_classes: vec![
-                "Progman".into(),
-                "WorkerW".into(),
-                "Shell_TrayWnd".into(),
-                "Shell_SecondaryTrayWnd".into(),
-                "#32770".into(),
-            ],
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct BarConfig {
-    pub enabled: bool,
+pub struct ThemeConfig {
     pub template_name: String,
-    pub style: BarStyle,
-    pub ws_style: WorkspaceStyle,
-    pub height: i32,
-    pub opacity: u8,
-    pub corner_radius: f32,
-    pub border_width: f32,
-    pub margin_x: i32,
-    pub margin_top: i32,
     pub bg_color: String,
     pub surface_color: String,
     pub fg_color: String,
     pub accent_color: String,
-    pub active_ws_color: String,
     pub border_color: String,
+    pub corner_radius: f32,
     pub font_family: String,
     pub font_size: f32,
     pub custom_font_path: Option<PathBuf>,
-    pub update_interval_secs: u64,
 }
 
-impl Default for BarConfig {
+impl Default for ThemeConfig {
     fn default() -> Self {
         Self {
-            enabled: true,
             template_name: "Slate Cyan".into(),
-            style: BarStyle::DockedFull,
-            ws_style: WorkspaceStyle::Numbers,
-            height: 32,
-            opacity: 235,
-            corner_radius: 8.0,
-            border_width: 1.0,
-            margin_x: 12,
-            margin_top: 6,
             bg_color: "#0F172A".into(),
             surface_color: "#1E293B".into(),
             fg_color: "#F1F5F9".into(),
             accent_color: "#38BDF8".into(),
-            active_ws_color: "#0EA5E9".into(),
             border_color: "#38BDF8".into(),
+            corner_radius: 10.0,
             font_family: "Segoe UI".into(),
-            font_size: 13.0,
+            font_size: 13.5,
             custom_font_path: None,
-            update_interval_secs: 2,
         }
     }
 }
@@ -240,12 +90,6 @@ impl Default for BarConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct KeybindingsConfig {
-    pub focus_left: String,
-    pub focus_down: String,
-    pub focus_up: String,
-    pub focus_right: String,
-    pub close_window: String,
-    pub toggle_floating: String,
     pub open_launcher: String,
     pub toggle_wallpaper_pause: String,
     pub reload_config: String,
@@ -254,12 +98,6 @@ pub struct KeybindingsConfig {
 impl Default for KeybindingsConfig {
     fn default() -> Self {
         Self {
-            focus_left: "Alt+H".into(),
-            focus_down: "Alt+J".into(),
-            focus_up: "Alt+K".into(),
-            focus_right: "Alt+L".into(),
-            close_window: "Alt+Q".into(),
-            toggle_floating: "Alt+F".into(),
             open_launcher: "Alt+Space".into(),
             toggle_wallpaper_pause: "Alt+P".into(),
             reload_config: "Alt+Shift+R".into(),
@@ -268,13 +106,13 @@ impl Default for KeybindingsConfig {
 }
 
 /// Unified LumeDesk configuration persisted at `%USERPROFILE%\.config\lumedesk\config.toml`.
+/// Legacy `[tiling]` and `[bar]` sections from v0.1 are ignored automatically during deserialization.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct AppConfig {
     pub system: SystemConfig,
     pub wallpaper: WallpaperConfig,
-    pub tiling: TilingConfig,
-    pub bar: BarConfig,
+    pub theme: ThemeConfig,
     pub keybindings: KeybindingsConfig,
 }
 
@@ -322,17 +160,8 @@ impl AppConfig {
     /// Clamps numeric fields to safe ranges so manual or imported edits never misbehave.
     pub fn sanitize(&mut self) {
         self.wallpaper.fps_cap = self.wallpaper.fps_cap.clamp(5, 144);
-        self.tiling.inner_gap = self.tiling.inner_gap.clamp(0, 64);
-        self.tiling.outer_gap = self.tiling.outer_gap.clamp(0, 80);
-        self.tiling.master_ratio = self.tiling.master_ratio.clamp(0.25, 0.80);
-        self.bar.height = self.bar.height.clamp(22, 64);
-        self.bar.opacity = self.bar.opacity.clamp(80, 255);
-        self.bar.corner_radius = self.bar.corner_radius.clamp(0.0, 24.0);
-        self.bar.border_width = self.bar.border_width.clamp(0.0, 4.0);
-        self.bar.margin_x = self.bar.margin_x.clamp(0, 80);
-        self.bar.margin_top = self.bar.margin_top.clamp(0, 32);
-        self.bar.font_size = self.bar.font_size.clamp(9.0, 24.0);
-        self.bar.update_interval_secs = self.bar.update_interval_secs.clamp(1, 30);
+        self.theme.corner_radius = self.theme.corner_radius.clamp(0.0, 20.0);
+        self.theme.font_size = self.theme.font_size.clamp(9.0, 24.0);
     }
 
     /// Loads `config.toml`, creating a default file automatically if it does not exist yet.
@@ -366,7 +195,7 @@ impl AppConfig {
         let mut copy = self.clone();
         copy.sanitize();
         let body = toml::to_string_pretty(&copy)?;
-        let header = "# LumeDesk Unified Configuration\n# Edit here or via `lumedesk.exe --gui` (Apply & Reload).\n\n";
+        let header = "# LumeDesk Configuration\n# Edit here or via `lumedesk.exe --gui` (Apply & Reload).\n\n";
         fs::write(&path, format!("{header}{body}"))?;
         Ok(())
     }
@@ -400,7 +229,6 @@ pub fn format_hex_color(rgb: [u8; 3]) -> String {
     format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2])
 }
 
-/// RAII wrapper ensuring Win32 `HKEY` handles are always closed cleanly.
 struct RegKeyGuard(HKEY);
 
 impl Drop for RegKeyGuard {
@@ -447,7 +275,6 @@ pub fn is_run_on_startup_enabled() -> bool {
 }
 
 /// Enables or disables automatic launch at Windows sign-in via `HKCU\...\Run\LumeDesk`.
-/// Passes `--autostart` so cold-boot launches run silently with extended shell readiness retries.
 pub fn set_run_on_startup(enabled: bool) -> Result<()> {
     let mut hkey = HKEY::default();
     // SAFETY: Creates or opens the standard per-user Windows Run key.
@@ -500,7 +327,7 @@ pub fn set_run_on_startup(enabled: bool) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{AppConfig, BarStyle, TilingLayout, format_hex_color, parse_hex_color};
+    use super::{AppConfig, format_hex_color, parse_hex_color};
 
     #[test]
     fn default_config_enables_startup_and_roundtrips() {
@@ -510,8 +337,7 @@ mod tests {
         let parsed: AppConfig = toml::from_str(&text).expect("parse serialized config");
         assert!(parsed.system.run_on_startup);
         assert_eq!(parsed.wallpaper.fps_cap, 30);
-        assert_eq!(parsed.tiling.layout, TilingLayout::Bsp);
-        assert_eq!(parsed.bar.style, BarStyle::DockedFull);
+        assert_eq!(parsed.theme.template_name, "Slate Cyan");
     }
 
     #[test]

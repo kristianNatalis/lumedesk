@@ -10,13 +10,12 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 use crate::error::{AppError, Result};
 use crate::wallpaper::WM_APP_MENU_EVENT;
 
-/// Strongly typed actions dispatched from the unified LumeDesk System Tray menu.
+/// Strongly typed actions dispatched from the LumeDesk System Tray menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayAction {
     OpenSettingsGui,
     OpenLauncher,
     ToggleWallpaperPause,
-    ToggleTiling,
     ToggleRunOnStartup,
     ReloadConfig,
     Exit,
@@ -30,24 +29,18 @@ pub struct TrayController {
     open_gui_id: MenuId,
     open_launcher_id: MenuId,
     pause_wp_item: MenuItem,
-    tiling_item: CheckMenuItem,
     startup_item: CheckMenuItem,
     reload_id: MenuId,
     exit_id: MenuId,
 }
 
 impl TrayController {
-    pub fn new(
-        tiling_enabled: bool,
-        run_on_startup: bool,
-        event_bridge_hwnd: isize,
-    ) -> Result<Self> {
+    pub fn new(run_on_startup: bool, event_bridge_hwnd: isize) -> Result<Self> {
         let menu = Menu::new();
 
         let open_gui_item = MenuItem::new("Open Settings & UI Templates...", true, None);
         let open_launcher_item = MenuItem::new("Quick Launcher (Alt+Space)", true, None);
         let pause_wp_item = MenuItem::new("Pause / Resume Wallpaper", true, None);
-        let tiling_item = CheckMenuItem::new("Enable Tiling WM", true, tiling_enabled, None);
         let startup_item =
             CheckMenuItem::new("Run on Windows Startup", true, run_on_startup, None);
         let reload_item = MenuItem::new("Reload config.toml (Alt+Shift+R)", true, None);
@@ -61,7 +54,6 @@ impl TrayController {
             &open_launcher_item,
             &sep1,
             &pause_wp_item,
-            &tiling_item,
             &startup_item,
             &reload_item,
             &sep2,
@@ -97,7 +89,7 @@ impl TrayController {
         let icon = build_tray_icon()?;
         let tray_icon = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
-            .with_tooltip("LumeDesk — Right-click for Settings & UI Templates")
+            .with_tooltip("LumeDesk — Right-click for Settings & Wallpaper Controls")
             .with_icon(icon)
             .build()
             .map_err(|err| AppError::Tray(format!("Failed to build tray icon: {err}")))?;
@@ -108,7 +100,6 @@ impl TrayController {
             open_gui_id,
             open_launcher_id,
             pause_wp_item,
-            tiling_item,
             startup_item,
             reload_id,
             exit_id,
@@ -131,8 +122,6 @@ impl TrayController {
                 actions.push(TrayAction::OpenLauncher);
             } else if ev.id == *self.pause_wp_item.id() {
                 actions.push(TrayAction::ToggleWallpaperPause);
-            } else if ev.id == *self.tiling_item.id() {
-                actions.push(TrayAction::ToggleTiling);
             } else if ev.id == *self.startup_item.id() {
                 actions.push(TrayAction::ToggleRunOnStartup);
             } else if ev.id == self.reload_id {
@@ -152,10 +141,6 @@ impl TrayController {
         });
     }
 
-    pub fn update_tiling_checked(&self, enabled: bool) {
-        self.tiling_item.set_checked(enabled);
-    }
-
     pub fn update_startup_checked(&self, enabled: bool) {
         self.startup_item.set_checked(enabled);
     }
@@ -167,7 +152,7 @@ impl Drop for TrayController {
     }
 }
 
-/// Generates a crisp 32x32 cyan-to-violet BSP tiling tray icon procedurally (zero image-crate overhead).
+/// Generates a crisp 32x32 cyan-to-violet play-badge tray icon procedurally.
 fn build_tray_icon() -> Result<Icon> {
     const SIZE: u32 = 32;
     let mut rgba = vec![0u8; (SIZE * SIZE * 4) as usize];
@@ -190,18 +175,18 @@ fn build_tray_icon() -> Result<Icon> {
                 continue;
             }
 
+            // Cyan (#0EA5E9) -> Violet (#8B5CF6) diagonal gradient.
             let t = ((fx + fy) * 0.5).clamp(0.0, 1.0);
             let mut r = 14.0 * (1.0 - t) + 139.0 * t;
             let mut g = 165.0 * (1.0 - t) + 92.0 * t;
             let mut b = 233.0 * (1.0 - t) + 246.0 * t;
 
-            let in_left = (0.20..=0.48).contains(&fx) && (0.20..=0.80).contains(&fy);
-            let in_top_right = (0.55..=0.80).contains(&fx) && (0.20..=0.47).contains(&fy);
-            let in_bot_right = (0.55..=0.80).contains(&fx) && (0.53..=0.80).contains(&fy);
-            if in_left || in_top_right || in_bot_right {
-                r = 250.0;
-                g = 252.0;
-                b = 255.0;
+            // Crisp anti-aliased white play emblem.
+            let tri = play_triangle_coverage(fx, fy);
+            if tri > 0.0 {
+                r = r * (1.0 - tri) + 255.0 * tri;
+                g = g * (1.0 - tri) + 255.0 * tri;
+                b = b * (1.0 - tri) + 255.0 * tri;
             }
 
             let idx = ((y * SIZE + x) * 4) as usize;
@@ -214,4 +199,22 @@ fn build_tray_icon() -> Result<Icon> {
 
     Icon::from_rgba(rgba, SIZE, SIZE)
         .map_err(|err| AppError::Tray(format!("Failed to build RGBA tray icon: {err}")))
+}
+
+fn play_triangle_coverage(px: f32, py: f32) -> f32 {
+    let (ax, ay) = (0.37_f32, 0.27_f32);
+    let (bx, by) = (0.37_f32, 0.73_f32);
+    let (cx, cy) = (0.74_f32, 0.50_f32);
+
+    let edge = |x0: f32, y0: f32, x1: f32, y1: f32| -> f32 {
+        let dx = x1 - x0;
+        let dy = y1 - y0;
+        let len = (dx * dx + dy * dy).sqrt();
+        ((px - x0) * dy - (py - y0) * dx) / len
+    };
+
+    let min_d = edge(ax, ay, bx, by)
+        .min(edge(bx, by, cx, cy))
+        .min(edge(cx, cy, ax, ay));
+    (0.5 + min_d * 32.0).clamp(0.0, 1.0)
 }

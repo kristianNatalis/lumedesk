@@ -14,7 +14,6 @@ pub enum AppError {
     TomlSer(toml::ser::Error),
     Desktop(String),
     Player(String),
-    Bar(String),
     Launcher(String),
     Tray(String),
     Gui(String),
@@ -32,7 +31,6 @@ impl fmt::Display for AppError {
             Self::TomlSer(err) => write!(f, "TOML serialize error: {err}"),
             Self::Desktop(msg) => write!(f, "Desktop integration error: {msg}"),
             Self::Player(msg) => write!(f, "Video engine error: {msg}"),
-            Self::Bar(msg) => write!(f, "Top Bar error: {msg}"),
             Self::Launcher(msg) => write!(f, "Quick Launcher error: {msg}"),
             Self::Tray(msg) => write!(f, "System Tray error: {msg}"),
             Self::Gui(msg) => write!(f, "Settings GUI error: {msg}"),
@@ -78,7 +76,7 @@ fn log_file_path() -> Option<PathBuf> {
     Some(path)
 }
 
-/// Resets the diagnostic log file on daemon startup so it stays tiny (< 8 KB).
+/// Resets the diagnostic log file on startup so it stays tiny (< 8 KB).
 pub fn init_log(mode: &str) {
     let _guard = LOG_LOCK.lock();
     if let Some(path) = log_file_path() {

@@ -39,7 +39,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, w};
 
-use crate::config::{BarConfig, parse_hex_color};
+use crate::config::{ThemeConfig, parse_hex_color};
 use crate::error::{AppError, Result, debug_log};
 use crate::safety;
 use crate::template::load_dwrite_custom_font;
@@ -93,7 +93,7 @@ pub struct QuickLauncher {
 }
 
 impl QuickLauncher {
-    pub fn create(theme: &BarConfig) -> Result<Self> {
+    pub fn create(theme: &ThemeConfig) -> Result<Self> {
         ensure_launcher_class_registered()?;
 
         let apps = Arc::new(Mutex::new(Vec::new()));
@@ -186,7 +186,7 @@ impl QuickLauncher {
         self.hwnd.0 as isize
     }
 
-    pub fn apply_theme(&self, theme: &BarConfig) {
+    pub fn apply_theme(&self, theme: &ThemeConfig) {
         LAUNCHER_STATE.with(|slot| {
             if let Some(state) = slot.borrow_mut().as_mut() {
                 state.bg_color = theme.bg_color.clone();

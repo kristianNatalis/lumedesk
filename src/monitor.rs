@@ -1,10 +1,9 @@
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Dwm::{
     DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
 };
@@ -18,12 +17,12 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect,
-    IsIconic, IsWindowVisible, IsZoomed, PostMessageW, WS_EX_TOOLWINDOW,
+    IsIconic, IsWindowVisible, IsZoomed, WS_EX_TOOLWINDOW,
 };
 use windows::core::BOOL;
 
 use crate::error::{AppError, Result, debug_log};
-use crate::wallpaper::{WM_APP_FULLSCREEN_CHANGED, WallpaperAutoPauseHandle};
+use crate::wallpaper::WallpaperAutoPauseHandle;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(750);
 const FULLSCREEN_COVERAGE_THRESHOLD: f64 = 0.92;
@@ -34,22 +33,19 @@ struct MonitorConfigState {
     target_rect: RECT,
     span_all_monitors: bool,
     ignored_hwnds: Vec<isize>,
-    event_bridge_hwnd: isize,
     shutdown: bool,
 }
 
 /// Polls every 750ms to detect fullscreen games, locked workstations, or maximized desktop
-/// coverage so the video wallpaper drops to 0% CPU/GPU and the Top Bar steps aside for games.
+/// coverage so the video wallpaper drops to 0% CPU/GPU whenever the desktop is occluded.
 pub struct OcclusionMonitor {
     shared: Arc<(Mutex<MonitorConfigState>, Condvar)>,
-    fullscreen_active: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl OcclusionMonitor {
     pub fn spawn(
         player: WallpaperAutoPauseHandle,
-        event_bridge_hwnd: isize,
         ignored_hwnds: Vec<isize>,
         target_rect: RECT,
         span_all_monitors: bool,
@@ -61,31 +57,23 @@ impl OcclusionMonitor {
                 target_rect,
                 span_all_monitors,
                 ignored_hwnds,
-                event_bridge_hwnd,
                 shutdown: false,
             }),
             Condvar::new(),
         ));
-        let fullscreen_active = Arc::new(AtomicBool::new(false));
 
         let worker_shared = Arc::clone(&shared);
-        let worker_fs = Arc::clone(&fullscreen_active);
         let handle = thread::Builder::new()
             .name("lumedesk-monitor".into())
             .spawn(move || {
-                run_monitor_loop(worker_shared, worker_fs, player);
+                run_monitor_loop(worker_shared, player);
             })
             .map_err(|err| AppError::Desktop(format!("Failed to spawn monitor thread: {err}")))?;
 
         Ok(Self {
             shared,
-            fullscreen_active,
             thread: Some(handle),
         })
-    }
-
-    pub fn is_fullscreen_active(&self) -> bool {
-        self.fullscreen_active.load(Ordering::Acquire)
     }
 
     pub fn set_auto_pause_enabled(&self, enabled: bool) {
@@ -127,25 +115,35 @@ impl Drop for OcclusionMonitor {
 
 fn run_monitor_loop(
     shared: Arc<(Mutex<MonitorConfigState>, Condvar)>,
-    fullscreen_active: Arc<AtomicBool>,
     player: WallpaperAutoPauseHandle,
 ) {
     let (lock, cvar) = &*shared;
     let mut last_paused: Option<bool> = None;
-    let mut last_fullscreen = false;
 
     loop {
-        let (auto_pause, target_rect, span_all, ignored, bridge_hwnd, shutdown) = {
-            let guard = match lock.lock() {
+        let (auto_pause, target_rect, span_all, ignored, shutdown) = {
+            let mut guard = match lock.lock() {
                 Ok(g) => g,
                 Err(_) => break,
             };
+
+            // Sleep with 0% CPU when auto-pause is turned off.
+            if !guard.auto_pause_enabled && !guard.shutdown {
+                if last_paused != Some(false) {
+                    player.set_auto_paused(false);
+                    last_paused = Some(false);
+                }
+                guard = match cvar.wait(guard) {
+                    Ok(g) => g,
+                    Err(_) => break,
+                };
+            }
+
             (
                 guard.auto_pause_enabled,
                 guard.target_rect,
                 guard.span_all_monitors,
                 guard.ignored_hwnds.clone(),
-                guard.event_bridge_hwnd,
                 guard.shutdown,
             )
         };
@@ -154,33 +152,19 @@ fn run_monitor_loop(
             break;
         }
 
-        let (is_fullscreen_app, is_occluded) = evaluate_desktop_state(&ignored, target_rect, span_all);
-
-        if is_fullscreen_app != last_fullscreen {
-            last_fullscreen = is_fullscreen_app;
-            fullscreen_active.store(is_fullscreen_app, Ordering::Release);
-            if bridge_hwnd != 0 {
-                // SAFETY: Posts fullscreen transition notice to daemon's EventBridgeWindow.
-                unsafe {
-                    let _ = PostMessageW(
-                        Some(HWND(bridge_hwnd as *mut c_void)),
-                        WM_APP_FULLSCREEN_CHANGED,
-                        WPARAM(usize::from(is_fullscreen_app)),
-                        LPARAM(0),
-                    );
-                }
+        if auto_pause {
+            let (is_fullscreen_app, is_occluded) =
+                evaluate_desktop_state(&ignored, target_rect, span_all);
+            let desired_pause = is_fullscreen_app || is_occluded;
+            if last_paused != Some(desired_pause) {
+                player.set_auto_paused(desired_pause);
+                last_paused = Some(desired_pause);
+                debug_log(if desired_pause {
+                    "Auto-pause engaged (fullscreen/maximized window or locked session)"
+                } else {
+                    "Auto-pause released (desktop visible)"
+                });
             }
-        }
-
-        let desired_pause = auto_pause && (is_fullscreen_app || is_occluded);
-        if last_paused != Some(desired_pause) {
-            player.set_auto_paused(desired_pause);
-            last_paused = Some(desired_pause);
-            debug_log(if desired_pause {
-                "Auto-pause engaged (fullscreen/maximized window or locked session)"
-            } else {
-                "Auto-pause released (desktop visible)"
-            });
         }
 
         if let Ok(guard) = lock.lock() {

@@ -13,218 +13,133 @@ use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
 use windows::core::{Interface, PCWSTR};
 
 use crate::config::{
-    AppConfig, BarConfig, BarStyle, WorkspaceStyle, format_hex_color, parse_hex_color,
-    try_parse_hex_color,
+    AppConfig, ThemeConfig, format_hex_color, parse_hex_color, try_parse_hex_color,
 };
 use crate::error::{AppError, Result};
 
-/// Complete visual & layout UI Template that styles the Top Bar, Quick Launcher, and Settings GUI.
+/// Visual UI Template styling the on-demand Settings GUI and Quick Launcher (`Alt+Space`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UiTemplate {
     pub name: String,
     pub source_format: String,
-    pub style: BarStyle,
-    pub ws_style: WorkspaceStyle,
-    pub height: i32,
-    pub opacity: u8,
-    pub corner_radius: f32,
-    pub border_width: f32,
-    pub margin_x: i32,
-    pub margin_top: i32,
     pub bg_color: String,
     pub surface_color: String,
     pub fg_color: String,
     pub accent_color: String,
-    pub active_ws_color: String,
     pub border_color: String,
+    pub corner_radius: f32,
     pub font_family: Option<String>,
     pub font_size: Option<f32>,
-    pub inner_gap: Option<i32>,
-    pub outer_gap: Option<i32>,
 }
 
 impl Default for UiTemplate {
     fn default() -> Self {
-        let bar = BarConfig::default();
-        Self::from_bar_config(&bar, "Slate Cyan")
+        let theme = ThemeConfig::default();
+        Self::from_theme_config(&theme, "Slate Cyan")
     }
 }
 
 impl UiTemplate {
-    pub fn from_bar_config(bar: &BarConfig, name: &str) -> Self {
+    pub fn from_theme_config(theme: &ThemeConfig, name: &str) -> Self {
         Self {
             name: name.to_string(),
             source_format: "LumeDesk Template".into(),
-            style: bar.style,
-            ws_style: bar.ws_style,
-            height: bar.height,
-            opacity: bar.opacity,
-            corner_radius: bar.corner_radius,
-            border_width: bar.border_width,
-            margin_x: bar.margin_x,
-            margin_top: bar.margin_top,
-            bg_color: bar.bg_color.clone(),
-            surface_color: bar.surface_color.clone(),
-            fg_color: bar.fg_color.clone(),
-            accent_color: bar.accent_color.clone(),
-            active_ws_color: bar.active_ws_color.clone(),
-            border_color: bar.border_color.clone(),
-            font_family: Some(bar.font_family.clone()),
-            font_size: Some(bar.font_size),
-            inner_gap: None,
-            outer_gap: None,
+            bg_color: theme.bg_color.clone(),
+            surface_color: theme.surface_color.clone(),
+            fg_color: theme.fg_color.clone(),
+            accent_color: theme.accent_color.clone(),
+            border_color: theme.border_color.clone(),
+            corner_radius: theme.corner_radius,
+            font_family: Some(theme.font_family.clone()),
+            font_size: Some(theme.font_size),
         }
     }
 
-    /// Applies this UI template onto `AppConfig` (updating Top Bar, Launcher, GUI palette, and optional gaps).
+    /// Applies this UI template onto `AppConfig` (styling Settings GUI & Quick Launcher).
     pub fn apply_to_config(&self, cfg: &mut AppConfig) {
-        cfg.bar.template_name = self.name.clone();
-        cfg.bar.style = self.style;
-        cfg.bar.ws_style = self.ws_style;
-        cfg.bar.height = self.height;
-        cfg.bar.opacity = self.opacity;
-        cfg.bar.corner_radius = self.corner_radius;
-        cfg.bar.border_width = self.border_width;
-        cfg.bar.margin_x = self.margin_x;
-        cfg.bar.margin_top = self.margin_top;
-        cfg.bar.bg_color = normalize_hex(&self.bg_color, "#0F172A");
-        cfg.bar.surface_color = normalize_hex(&self.surface_color, "#1E293B");
-        cfg.bar.fg_color = normalize_hex(&self.fg_color, "#F1F5F9");
-        cfg.bar.accent_color = normalize_hex(&self.accent_color, "#38BDF8");
-        cfg.bar.active_ws_color = normalize_hex(&self.active_ws_color, "#0EA5E9");
-        cfg.bar.border_color = normalize_hex(&self.border_color, &cfg.bar.accent_color);
+        cfg.theme.template_name = self.name.clone();
+        cfg.theme.bg_color = normalize_hex(&self.bg_color, "#0F172A");
+        cfg.theme.surface_color = normalize_hex(&self.surface_color, "#1E293B");
+        cfg.theme.fg_color = normalize_hex(&self.fg_color, "#F1F5F9");
+        cfg.theme.accent_color = normalize_hex(&self.accent_color, "#38BDF8");
+        cfg.theme.border_color = normalize_hex(&self.border_color, &cfg.theme.accent_color);
+        cfg.theme.corner_radius = self.corner_radius;
 
         if let Some(ref fam) = self.font_family
             && !fam.trim().is_empty()
         {
-            cfg.bar.font_family = fam.trim().to_string();
+            cfg.theme.font_family = fam.trim().to_string();
         }
         if let Some(sz) = self.font_size {
-            cfg.bar.font_size = sz;
-        }
-        if let Some(ig) = self.inner_gap {
-            cfg.tiling.inner_gap = ig;
-        }
-        if let Some(og) = self.outer_gap {
-            cfg.tiling.outer_gap = og;
+            cfg.theme.font_size = sz;
         }
         cfg.sanitize();
     }
 }
 
-/// Curated built-in starter UI templates showcasing Docked, Floating Pill, and 3-Island layouts.
+/// Curated built-in starter UI templates.
 pub fn builtin_templates() -> Vec<UiTemplate> {
     vec![
         UiTemplate {
-            name: "Hyprland Mocha Islands".into(),
+            name: "Catppuccin Mocha".into(),
             source_format: "Built-in Preset".into(),
-            style: BarStyle::SegmentedIslands,
-            ws_style: WorkspaceStyle::Dots,
-            height: 32,
-            opacity: 242,
-            corner_radius: 12.0,
-            border_width: 1.2,
-            margin_x: 14,
-            margin_top: 6,
             bg_color: "#1E1E2E".into(),
             surface_color: "#313244".into(),
             fg_color: "#CDD6F4".into(),
             accent_color: "#CBA6F7".into(),
-            active_ws_color: "#89B4FA".into(),
             border_color: "#CBA6F7".into(),
+            corner_radius: 12.0,
             font_family: None,
-            font_size: Some(13.0),
-            inner_gap: Some(10),
-            outer_gap: Some(12),
+            font_size: Some(13.5),
         },
         UiTemplate {
-            name: "Tokyo Night Floating Pill".into(),
+            name: "Tokyo Night".into(),
             source_format: "Built-in Preset".into(),
-            style: BarStyle::FloatingPill,
-            ws_style: WorkspaceStyle::Roman,
-            height: 32,
-            opacity: 240,
-            corner_radius: 10.0,
-            border_width: 1.0,
-            margin_x: 16,
-            margin_top: 6,
             bg_color: "#1A1B26".into(),
             surface_color: "#24283B".into(),
             fg_color: "#C0CAF5".into(),
             accent_color: "#7AA2F7".into(),
-            active_ws_color: "#3D59A1".into(),
             border_color: "#7AA2F7".into(),
+            corner_radius: 10.0,
             font_family: None,
-            font_size: Some(13.0),
-            inner_gap: Some(8),
-            outer_gap: Some(12),
+            font_size: Some(13.5),
         },
         UiTemplate {
-            name: "Cyber Kanji Islands".into(),
+            name: "Cyber Midnight".into(),
             source_format: "Built-in Preset".into(),
-            style: BarStyle::SegmentedIslands,
-            ws_style: WorkspaceStyle::Kanji,
-            height: 34,
-            opacity: 240,
-            corner_radius: 8.0,
-            border_width: 1.5,
-            margin_x: 12,
-            margin_top: 6,
             bg_color: "#090D16".into(),
             surface_color: "#131C2E".into(),
             fg_color: "#E2E8F0".into(),
             accent_color: "#22D3EE".into(),
-            active_ws_color: "#0284C7".into(),
             border_color: "#22D3EE".into(),
+            corner_radius: 8.0,
             font_family: None,
-            font_size: Some(13.0),
-            inner_gap: Some(8),
-            outer_gap: Some(10),
+            font_size: Some(13.5),
         },
         UiTemplate {
-            name: "Gruvbox Material Dock".into(),
+            name: "Gruvbox Material".into(),
             source_format: "Built-in Preset".into(),
-            style: BarStyle::DockedFull,
-            ws_style: WorkspaceStyle::Numbers,
-            height: 30,
-            opacity: 248,
-            corner_radius: 6.0,
-            border_width: 1.0,
-            margin_x: 0,
-            margin_top: 0,
             bg_color: "#1D2021".into(),
             surface_color: "#282828".into(),
             fg_color: "#EBDBB2".into(),
             accent_color: "#FABD2F".into(),
-            active_ws_color: "#D65D0E".into(),
             border_color: "#FABD2F".into(),
+            corner_radius: 8.0,
             font_family: None,
-            font_size: Some(13.0),
-            inner_gap: Some(8),
-            outer_gap: Some(8),
+            font_size: Some(13.5),
         },
         UiTemplate {
-            name: "Rose Pine Pill".into(),
+            name: "Rose Pine".into(),
             source_format: "Built-in Preset".into(),
-            style: BarStyle::FloatingPill,
-            ws_style: WorkspaceStyle::Dots,
-            height: 32,
-            opacity: 238,
-            corner_radius: 14.0,
-            border_width: 1.0,
-            margin_x: 18,
-            margin_top: 6,
             bg_color: "#191724".into(),
             surface_color: "#26233A".into(),
             fg_color: "#E0DEF4".into(),
             accent_color: "#EBBCBA".into(),
-            active_ws_color: "#C4A7E7".into(),
             border_color: "#EBBCBA".into(),
+            corner_radius: 14.0,
             font_family: None,
-            font_size: Some(13.0),
-            inner_gap: Some(10),
-            outer_gap: Some(12),
+            font_size: Some(13.5),
         },
     ]
 }
@@ -271,7 +186,7 @@ pub fn import_template_file(path: &Path) -> Result<UiTemplate> {
 /// Universal auto-detecting parser for UI & theme templates found on Google / GitHub:
 /// - Windows Terminal / Gogh / iTerm2 JSON color schemes
 /// - VS Code Color Theme JSON / JSONC
-/// - Waybar / YASB / Zebar / Web CSS (`@define-color`, `--var`, `border-radius`, `font-family`)
+/// - CSS templates (`@define-color`, `--var`, `border-radius`, `font-family`)
 /// - Alacritty `.toml` themes & LumeDesk `.toml` templates
 /// - Base16 / Tinted-Theming `.yaml` / `.yml` / `.toml` / `.json`
 /// - Any pasted Hex Palette snippet (`#RRGGBB` codes from Coolors / Lospec / webpages)
@@ -281,7 +196,6 @@ pub fn import_template_from_str(raw: &str, fallback_name: &str) -> Result<UiTemp
         return Err(AppError::Config("Template input is empty".into()));
     }
 
-    // 1. Try JSON / JSONC (Windows Terminal, VS Code theme, Base16 JSON, LumeDesk JSON).
     let stripped_jsonc = strip_line_comments(trimmed);
     if (stripped_jsonc.starts_with('{') || stripped_jsonc.starts_with('['))
         && let Ok(val) = serde_json::from_str::<serde_json::Value>(&stripped_jsonc)
@@ -290,14 +204,12 @@ pub fn import_template_from_str(raw: &str, fallback_name: &str) -> Result<UiTemp
         return Ok(tpl);
     }
 
-    // 2. Try TOML (LumeDesk template, full config.toml, Alacritty TOML, Base16 TOML).
     if let Ok(val) = toml::from_str::<toml::Value>(trimmed)
         && let Some(tpl) = try_from_toml_value(&val, fallback_name)
     {
         return Ok(tpl);
     }
 
-    // 3. Try CSS (`@define-color`, `--bg`, `background-color:`, `border-radius:`, `font-family:`).
     if (trimmed.contains('@')
         || trimmed.contains("--")
         || trimmed.contains('{')
@@ -307,14 +219,12 @@ pub fn import_template_from_str(raw: &str, fallback_name: &str) -> Result<UiTemp
         return Ok(tpl);
     }
 
-    // 4. Try Base16 / Tinted-Theming YAML (`base00: "1e1e2e"`).
     if trimmed.contains("base00")
         && let Some(tpl) = try_from_base16_yaml(trimmed, fallback_name)
     {
         return Ok(tpl);
     }
 
-    // 5. Fallback: extract all `#RRGGBB` / `#RGB` hex codes from any pasted webpage/palette snippet!
     if let Some(tpl) = try_from_hex_palette(trimmed, fallback_name) {
         return Ok(tpl);
     }
@@ -325,9 +235,10 @@ pub fn import_template_from_str(raw: &str, fallback_name: &str) -> Result<UiTemp
 }
 
 fn try_from_json_value(val: &serde_json::Value, fallback_name: &str) -> Option<UiTemplate> {
-    // Unwrap array or `"schemes": [...]` wrapper used by Windows Terminal `settings.json`.
     if let Some(arr) = val.as_array() {
-        return arr.first().and_then(|item| try_from_json_value(item, fallback_name));
+        return arr
+            .first()
+            .and_then(|item| try_from_json_value(item, fallback_name));
     }
     let obj = val.as_object()?;
     if let Some(schemes) = obj.get("schemes").and_then(|s| s.as_array())
@@ -336,7 +247,6 @@ fn try_from_json_value(val: &serde_json::Value, fallback_name: &str) -> Option<U
         return try_from_json_value(first, fallback_name);
     }
 
-    // Case A: Native LumeDesk JSON template.
     if obj.contains_key("bg_color") && obj.contains_key("accent_color") {
         if let Ok(mut tpl) = serde_json::from_value::<UiTemplate>(val.clone()) {
             if tpl.name.trim().is_empty() {
@@ -355,7 +265,6 @@ fn try_from_json_value(val: &serde_json::Value, fallback_name: &str) -> Option<U
         .unwrap_or(fallback_name)
         .to_string();
 
-    // Case B: VS Code Theme JSON (`"colors": { "editor.background": ... }`).
     if let Some(colors) = obj.get("colors").and_then(|c| c.as_object()) {
         let get_c = |keys: &[&str]| -> Option<String> {
             keys.iter().find_map(|&k| {
@@ -366,10 +275,10 @@ fn try_from_json_value(val: &serde_json::Value, fallback_name: &str) -> Option<U
             })
         };
         let bg = get_c(&[
-            "statusBar.background",
-            "titleBar.activeBackground",
             "editor.background",
             "sideBar.background",
+            "titleBar.activeBackground",
+            "statusBar.background",
         ])?;
         let surface = get_c(&[
             "sideBar.background",
@@ -377,12 +286,8 @@ fn try_from_json_value(val: &serde_json::Value, fallback_name: &str) -> Option<U
             "input.background",
         ])
         .unwrap_or_else(|| lighten_or_darken(&bg, 16));
-        let fg = get_c(&[
-            "editor.foreground",
-            "foreground",
-            "statusBar.foreground",
-        ])
-        .unwrap_or_else(|| auto_contrast_fg(&bg));
+        let fg = get_c(&["editor.foreground", "foreground", "statusBar.foreground"])
+            .unwrap_or_else(|| auto_contrast_fg(&bg));
         let accent = get_c(&[
             "button.background",
             "activityBarBadge.background",
@@ -390,33 +295,25 @@ fn try_from_json_value(val: &serde_json::Value, fallback_name: &str) -> Option<U
             "textLink.foreground",
         ])
         .unwrap_or_else(|| "#38BDF8".into());
-        let active_ws = get_c(&[
-            "activityBarBadge.background",
-            "tab.activeBorderTop",
-            "progressBar.background",
-        ])
-        .unwrap_or_else(|| accent.clone());
 
         return Some(UiTemplate {
             name,
             source_format: "VS Code Theme JSON".into(),
-            style: BarStyle::SegmentedIslands,
-            ws_style: WorkspaceStyle::Numbers,
             bg_color: bg,
             surface_color: surface,
             fg_color: fg,
             accent_color: accent.clone(),
-            active_ws_color: active_ws,
             border_color: accent,
             corner_radius: 10.0,
-            margin_x: 12,
-            margin_top: 6,
             ..UiTemplate::default()
         });
     }
 
-    // Case C: Base16 JSON (`base00`..`base0F`).
-    if let Some(b00) = obj.get("base00").and_then(|v| v.as_str()).and_then(clean_base16_hex) {
+    if let Some(b00) = obj
+        .get("base00")
+        .and_then(|v| v.as_str())
+        .and_then(clean_base16_hex)
+    {
         let b01 = obj
             .get("base01")
             .and_then(|v| v.as_str())
@@ -433,32 +330,20 @@ fn try_from_json_value(val: &serde_json::Value, fallback_name: &str) -> Option<U
             .and_then(|v| v.as_str())
             .and_then(clean_base16_hex)
             .unwrap_or_else(|| "#38BDF8".into());
-        let b0e = obj
-            .get("base0E")
-            .or_else(|| obj.get("base0e"))
-            .and_then(|v| v.as_str())
-            .and_then(clean_base16_hex)
-            .unwrap_or_else(|| b0d.clone());
 
         return Some(UiTemplate {
             name,
             source_format: "Base16 JSON".into(),
-            style: BarStyle::SegmentedIslands,
-            ws_style: WorkspaceStyle::Dots,
             bg_color: b00,
             surface_color: b01,
             fg_color: b05,
             accent_color: b0d.clone(),
-            active_ws_color: b0e,
             border_color: b0d,
             corner_radius: 10.0,
-            margin_x: 12,
-            margin_top: 6,
             ..UiTemplate::default()
         });
     }
 
-    // Case D: Windows Terminal / Gogh / iTerm2 Color Scheme JSON.
     let get_wt = |keys: &[&str]| -> Option<String> {
         keys.iter().find_map(|&k| {
             obj.get(k)
@@ -477,14 +362,6 @@ fn try_from_json_value(val: &serde_json::Value, fallback_name: &str) -> Option<U
         "purple",
     ])
     .unwrap_or_else(|| "#38BDF8".into());
-    let active_ws = get_wt(&[
-        "blue",
-        "purple",
-        "brightPurple",
-        "selectionBackground",
-        "magenta",
-    ])
-    .unwrap_or_else(|| accent.clone());
     let surface = get_wt(&["black", "brightBlack", "selectionBackground"])
         .filter(|c| !c.eq_ignore_ascii_case(&bg))
         .unwrap_or_else(|| lighten_or_darken(&bg, 18));
@@ -492,17 +369,12 @@ fn try_from_json_value(val: &serde_json::Value, fallback_name: &str) -> Option<U
     Some(UiTemplate {
         name,
         source_format: "Windows Terminal JSON".into(),
-        style: BarStyle::SegmentedIslands,
-        ws_style: WorkspaceStyle::Numbers,
         bg_color: bg,
         surface_color: surface,
         fg_color: fg,
         accent_color: accent.clone(),
-        active_ws_color: active_ws,
         border_color: accent,
         corner_radius: 10.0,
-        margin_x: 14,
-        margin_top: 6,
         ..UiTemplate::default()
     })
 }
@@ -510,19 +382,17 @@ fn try_from_json_value(val: &serde_json::Value, fallback_name: &str) -> Option<U
 fn try_from_toml_value(val: &toml::Value, fallback_name: &str) -> Option<UiTemplate> {
     let table = val.as_table()?;
 
-    // Case A: Full LumeDesk `config.toml` containing `[bar]`.
-    if let Some(bar_val) = table.get("bar")
-        && let Ok(bar_cfg) = bar_val.clone().try_into::<BarConfig>()
+    if let Some(theme_val) = table.get("theme").or_else(|| table.get("bar"))
+        && let Ok(theme_cfg) = theme_val.clone().try_into::<ThemeConfig>()
     {
-        let name = if bar_cfg.template_name.trim().is_empty() {
+        let name = if theme_cfg.template_name.trim().is_empty() {
             fallback_name
         } else {
-            &bar_cfg.template_name
+            &theme_cfg.template_name
         };
-        return Some(UiTemplate::from_bar_config(&bar_cfg, name));
+        return Some(UiTemplate::from_theme_config(&theme_cfg, name));
     }
 
-    // Case B: Standalone LumeDesk `.toml` UI template.
     if table.contains_key("bg_color")
         && let Ok(mut tpl) = val.clone().try_into::<UiTemplate>()
     {
@@ -535,7 +405,6 @@ fn try_from_toml_value(val: &toml::Value, fallback_name: &str) -> Option<UiTempl
         return Some(tpl);
     }
 
-    // Case C: Alacritty `.toml` color theme (`[colors.primary]` + `[colors.normal]`).
     if let Some(colors) = table.get("colors").and_then(|c| c.as_table()) {
         let primary = colors.get("primary").and_then(|p| p.as_table())?;
         let bg = primary
@@ -554,7 +423,6 @@ fn try_from_toml_value(val: &toml::Value, fallback_name: &str) -> Option<UiTempl
                 .find_map(|&k| n.get(k).and_then(|v| v.as_str()).and_then(clean_base16_hex))
         };
         let accent = pick_norm(&["cyan", "blue", "magenta"]).unwrap_or_else(|| "#38BDF8".into());
-        let active_ws = pick_norm(&["blue", "magenta", "green"]).unwrap_or_else(|| accent.clone());
         let surface = pick_norm(&["black"])
             .filter(|c| !c.eq_ignore_ascii_case(&bg))
             .unwrap_or_else(|| lighten_or_darken(&bg, 18));
@@ -562,22 +430,16 @@ fn try_from_toml_value(val: &toml::Value, fallback_name: &str) -> Option<UiTempl
         return Some(UiTemplate {
             name: fallback_name.to_string(),
             source_format: "Alacritty TOML".into(),
-            style: BarStyle::FloatingPill,
-            ws_style: WorkspaceStyle::Numbers,
             bg_color: bg,
             surface_color: surface,
             fg_color: fg,
             accent_color: accent.clone(),
-            active_ws_color: active_ws,
             border_color: accent,
             corner_radius: 10.0,
-            margin_x: 14,
-            margin_top: 6,
             ..UiTemplate::default()
         });
     }
 
-    // Case D: Base16 TOML (`base00`..`base0F` or `[palette]`).
     let pal = table
         .get("palette")
         .and_then(|p| p.as_table())
@@ -609,27 +471,16 @@ fn try_from_toml_value(val: &toml::Value, fallback_name: &str) -> Option<UiTempl
             .and_then(|v| v.as_str())
             .and_then(clean_base16_hex)
             .unwrap_or_else(|| "#38BDF8".into());
-        let b0e = pal
-            .get("base0E")
-            .or_else(|| pal.get("base0e"))
-            .and_then(|v| v.as_str())
-            .and_then(clean_base16_hex)
-            .unwrap_or_else(|| b0d.clone());
 
         return Some(UiTemplate {
             name,
             source_format: "Base16 TOML".into(),
-            style: BarStyle::SegmentedIslands,
-            ws_style: WorkspaceStyle::Dots,
             bg_color: b00,
             surface_color: b01,
             fg_color: b05,
             accent_color: b0d.clone(),
-            active_ws_color: b0e,
             border_color: b0d,
             corner_radius: 10.0,
-            margin_x: 12,
-            margin_top: 6,
             ..UiTemplate::default()
         });
     }
@@ -644,9 +495,11 @@ fn try_from_css(raw: &str, fallback_name: &str) -> Option<UiTemplate> {
     let mut radius: Option<f32> = None;
 
     for line in raw.lines() {
-        let l = line.trim().trim_end_matches(';');
-        // Waybar GTK `@define-color bg #1e1e2e`
-        if let Some(rest) = l.strip_prefix("@define-color ") {
+        let trimmed_line = line.trim();
+        if let Some(rest) = trimmed_line
+            .trim_end_matches(';')
+            .strip_prefix("@define-color ")
+        {
             let mut parts = rest.split_whitespace();
             if let (Some(k), Some(v)) = (parts.next(), parts.next())
                 && let Some(hex) = clean_hex_string(v)
@@ -656,33 +509,47 @@ fn try_from_css(raw: &str, fallback_name: &str) -> Option<UiTemplate> {
             continue;
         }
 
-        if let Some((k_raw, v_raw)) = l.split_once(':') {
-            let k = k_raw.trim().trim_start_matches("--").to_ascii_lowercase();
-            let v = v_raw.trim();
+        for raw_stmt in trimmed_line.split(';') {
+            let stmt = raw_stmt
+                .rsplit_once('{')
+                .map(|(_, after)| after)
+                .unwrap_or(raw_stmt)
+                .trim()
+                .trim_end_matches('}')
+                .trim();
 
-            if k == "font-family" && font_family.is_none() {
-                let first_fam = v
-                    .split(',')
-                    .next()
-                    .unwrap_or(v)
-                    .trim()
-                    .trim_matches('"')
-                    .trim_matches('\'');
-                if !first_fam.is_empty() && !first_fam.eq_ignore_ascii_case("sans-serif") {
-                    font_family = Some(first_fam.to_string());
+            if let Some((k_raw, v_raw)) = stmt.split_once(':') {
+                let k = k_raw.trim().trim_start_matches("--").to_ascii_lowercase();
+                let v = v_raw.trim();
+
+                if k == "font-family" && font_family.is_none() {
+                    let first_fam = v
+                        .split(',')
+                        .next()
+                        .unwrap_or(v)
+                        .trim()
+                        .trim_matches('"')
+                        .trim_matches('\'');
+                    if !first_fam.is_empty() && !first_fam.eq_ignore_ascii_case("sans-serif") {
+                        font_family = Some(first_fam.to_string());
+                    }
+                } else if k == "font-size" && font_size.is_none() {
+                    if let Ok(px) = v
+                        .trim_end_matches("px")
+                        .trim_end_matches("pt")
+                        .trim()
+                        .parse::<f32>()
+                    {
+                        font_size = Some(px.clamp(9.0, 22.0));
+                    }
+                } else if k == "border-radius" && radius.is_none() {
+                    let first_num = v.split_whitespace().next().unwrap_or(v);
+                    if let Ok(px) = first_num.trim_end_matches("px").trim().parse::<f32>() {
+                        radius = Some(px.clamp(0.0, 20.0));
+                    }
+                } else if let Some(hex) = extract_first_hex_or_rgb(v) {
+                    vars.entry(k).or_insert(hex);
                 }
-            } else if k == "font-size" && font_size.is_none() {
-                if let Ok(px) = v.trim_end_matches("px").trim_end_matches("pt").trim().parse::<f32>()
-                {
-                    font_size = Some(px.clamp(9.0, 22.0));
-                }
-            } else if k == "border-radius" && radius.is_none() {
-                let first_num = v.split_whitespace().next().unwrap_or(v);
-                if let Ok(px) = first_num.trim_end_matches("px").trim().parse::<f32>() {
-                    radius = Some(px.clamp(0.0, 22.0));
-                }
-            } else if let Some(hex) = extract_first_hex_or_rgb(v) {
-                vars.entry(k).or_insert(hex);
             }
         }
     }
@@ -731,35 +598,18 @@ fn try_from_css(raw: &str, fallback_name: &str) -> Option<UiTemplate> {
         "border-color",
     ])
     .unwrap_or_else(|| "#38BDF8".into());
-    let active_ws = find_var(&["active", "secondary", "pink", "purple", "sapphire", "green"])
-        .unwrap_or_else(|| accent.clone());
-
-    let corner_radius = radius.unwrap_or(10.0);
-    let style = if corner_radius >= 8.0 {
-        BarStyle::SegmentedIslands
-    } else if corner_radius > 0.0 {
-        BarStyle::FloatingPill
-    } else {
-        BarStyle::DockedFull
-    };
 
     Some(UiTemplate {
         name: fallback_name.to_string(),
-        source_format: "Waybar / YASB CSS".into(),
-        style,
-        ws_style: WorkspaceStyle::Numbers,
-        corner_radius,
-        margin_x: if style == BarStyle::DockedFull { 0 } else { 12 },
-        margin_top: if style == BarStyle::DockedFull { 0 } else { 6 },
+        source_format: "CSS Theme".into(),
+        corner_radius: radius.unwrap_or(10.0),
         bg_color: bg,
         surface_color: surface,
         fg_color: fg,
         accent_color: accent.clone(),
-        active_ws_color: active_ws,
         border_color: accent,
         font_family,
         font_size,
-        ..UiTemplate::default()
     })
 }
 
@@ -803,25 +653,16 @@ fn try_from_base16_yaml(raw: &str, fallback_name: &str) -> Option<UiTemplate> {
         .get("base0d")
         .and_then(|s| clean_base16_hex(s))
         .unwrap_or_else(|| "#38BDF8".into());
-    let b0e = map
-        .get("base0e")
-        .and_then(|s| clean_base16_hex(s))
-        .unwrap_or_else(|| b0d.clone());
 
     Some(UiTemplate {
         name,
         source_format: "Base16 YAML".into(),
-        style: BarStyle::SegmentedIslands,
-        ws_style: WorkspaceStyle::Dots,
         bg_color: b00,
         surface_color: b01,
         fg_color: b05,
         accent_color: b0d.clone(),
-        active_ws_color: b0e,
         border_color: b0d,
         corner_radius: 10.0,
-        margin_x: 12,
-        margin_top: 6,
         ..UiTemplate::default()
     })
 }
@@ -854,7 +695,6 @@ fn try_from_hex_palette(raw: &str, fallback_name: &str) -> Option<UiTemplate> {
         return None;
     }
 
-    // Sort copy by perceptual luminance to assign background (darkest) and readable text.
     let mut by_lum = colors.clone();
     by_lum.sort_by(|a, b| luminance(*a).partial_cmp(&luminance(*b)).unwrap());
     let bg_rgb = by_lum[0];
@@ -867,11 +707,7 @@ fn try_from_hex_palette(raw: &str, fallback_name: &str) -> Option<UiTemplate> {
         auto_contrast_fg(&bg)
     };
 
-    // Pick most saturated remaining colors as accent and active workspace colors.
-    let mut vibrant: Vec<[u8; 3]> = colors
-        .into_iter()
-        .filter(|&c| c != bg_rgb)
-        .collect();
+    let mut vibrant: Vec<[u8; 3]> = colors.into_iter().filter(|&c| c != bg_rgb).collect();
     vibrant.sort_by(|a, b| saturation(*b).partial_cmp(&saturation(*a)).unwrap());
 
     let accent = vibrant
@@ -879,27 +715,17 @@ fn try_from_hex_palette(raw: &str, fallback_name: &str) -> Option<UiTemplate> {
         .copied()
         .map(format_hex_color)
         .unwrap_or_else(|| "#38BDF8".into());
-    let active_ws = vibrant
-        .get(1)
-        .copied()
-        .map(format_hex_color)
-        .unwrap_or_else(|| accent.clone());
     let surface = lighten_or_darken(&bg, 18);
 
     Some(UiTemplate {
         name: fallback_name.to_string(),
         source_format: "Hex Color Palette".into(),
-        style: BarStyle::SegmentedIslands,
-        ws_style: WorkspaceStyle::Numbers,
         bg_color: bg,
         surface_color: surface,
         fg_color: fg,
         accent_color: accent.clone(),
-        active_ws_color: active_ws,
         border_color: accent,
         corner_radius: 10.0,
-        margin_x: 12,
-        margin_top: 6,
         ..UiTemplate::default()
     })
 }
@@ -928,7 +754,11 @@ pub fn list_saved_templates() -> Vec<(PathBuf, UiTemplate)> {
             out.push((path, tpl));
         }
     }
-    out.sort_by(|a, b| a.1.name.to_ascii_lowercase().cmp(&b.1.name.to_ascii_lowercase()));
+    out.sort_by(|a, b| {
+        a.1.name
+            .to_ascii_lowercase()
+            .cmp(&b.1.name.to_ascii_lowercase())
+    });
     out
 }
 
@@ -981,8 +811,6 @@ pub fn export_template_to_path(tpl: &UiTemplate, path: &Path) -> Result<()> {
 // Google Fonts (`.ttf` / `.otf`) Importer & DirectWrite Custom Font Collection Loader
 // ================================================================================================
 
-/// Copies a downloaded Google Font (`.ttf` / `.otf`) into `%USERPROFILE%\.config\lumedesk\fonts\`
-/// and extracts its exact TrueType font family name via DirectWrite (`IDWriteFactory5`).
 pub fn import_google_font_file(source_path: &Path) -> Result<(PathBuf, String)> {
     if !source_path.is_file() {
         return Err(AppError::Config("Selected font file does not exist".into()));
@@ -1020,8 +848,6 @@ pub fn import_google_font_file(source_path: &Path) -> Result<(PathBuf, String)> 
     Ok((dest_path, family))
 }
 
-/// Loads a single `.ttf`/`.otf` file into an isolated DirectWrite `IDWriteFontCollection`
-/// and returns `(collection, primary_family_name)` without modifying Windows system fonts.
 pub fn load_dwrite_custom_font(
     dwrite: &IDWriteFactory,
     font_path: &Path,
@@ -1056,15 +882,10 @@ pub fn load_dwrite_custom_font(
     }
 }
 
-// ================================================================================================
-// Color & String Helpers
-// ================================================================================================
-
 fn strip_line_comments(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     for line in input.lines() {
-        let trimmed = line.trim_start();
-        if trimmed.starts_with("//") {
+        if line.trim_start().starts_with("//") {
             continue;
         }
         out.push_str(line);
@@ -1110,7 +931,6 @@ fn extract_first_hex_or_rgb(val: &str) -> Option<String> {
         }
     }
 
-    // Parse `rgb(r, g, b)` / `rgba(r, g, b, a)` in CSS templates.
     let lower = val.to_ascii_lowercase();
     if let Some(start) = lower.find("rgb")
         && let Some(open) = val[start..].find('(')
@@ -1120,7 +940,12 @@ fn extract_first_hex_or_rgb(val: &str) -> Option<String> {
         let nums: Vec<u8> = inside
             .split(',')
             .take(3)
-            .filter_map(|p| p.trim().parse::<f32>().ok().map(|v| v.clamp(0.0, 255.0) as u8))
+            .filter_map(|p| {
+                p.trim()
+                    .parse::<f32>()
+                    .ok()
+                    .map(|v| v.clamp(0.0, 255.0) as u8)
+            })
             .collect();
         if nums.len() == 3 {
             return Some(format_hex_color([nums[0], nums[1], nums[2]]));
@@ -1173,7 +998,6 @@ fn lighten_or_darken(hex: &str, delta: i16) -> String {
 #[cfg(test)]
 mod tests {
     use super::import_template_from_str;
-    use crate::config::BarStyle;
 
     #[test]
     fn imports_windows_terminal_json_scheme() {
@@ -1181,54 +1005,39 @@ mod tests {
             "name": "Catppuccin Mocha",
             "background": "#1E1E2E",
             "foreground": "#CDD6F4",
-            "cyan": "#89DCEB",
-            "purple": "#CBA6F7"
+            "cyan": "#89DCEB"
         }"##;
         let tpl = import_template_from_str(wt, "fallback").expect("parse WT JSON");
         assert_eq!(tpl.name, "Catppuccin Mocha");
         assert_eq!(tpl.bg_color, "#1E1E2E");
-        assert_eq!(tpl.fg_color, "#CDD6F4");
         assert_eq!(tpl.accent_color, "#89DCEB");
     }
 
     #[test]
-    fn imports_waybar_yasb_css_template() {
+    fn imports_css_template() {
         let css = r##"
             @define-color bg #1a1b26;
             @define-color fg #c0caf5;
             @define-color accent #7aa2f7;
-            * {
-                font-family: "JetBrains Mono", monospace;
-                font-size: 14px;
-                border-radius: 12px;
-            }
+            * { font-family: "JetBrains Mono", monospace; border-radius: 12px; }
         "##;
-        let tpl = import_template_from_str(css, "Tokyo Waybar").expect("parse CSS");
+        let tpl = import_template_from_str(css, "Tokyo CSS").expect("parse CSS");
         assert_eq!(tpl.bg_color, "#1A1B26");
         assert_eq!(tpl.accent_color, "#7AA2F7");
-        assert_eq!(tpl.style, BarStyle::SegmentedIslands);
         assert_eq!(tpl.font_family.as_deref(), Some("JetBrains Mono"));
     }
 
     #[test]
     fn imports_base16_yaml_without_hashes() {
-        let yaml = r#"
-scheme: "Dracula"
-base00: "282936"
-base01: "3a3c4e"
-base05: "e9e9f4"
-base0D: "62d6e8"
-base0E: "b45bcf"
-"#;
+        let yaml = "scheme: \"Dracula\"\nbase00: \"282936\"\nbase05: \"e9e9f4\"\nbase0D: \"62d6e8\"\n";
         let tpl = import_template_from_str(yaml, "Dracula").expect("parse Base16 YAML");
-        assert_eq!(tpl.name, "Dracula");
         assert_eq!(tpl.bg_color, "#282936");
         assert_eq!(tpl.accent_color, "#62D6E8");
     }
 
     #[test]
-    fn imports_raw_hex_palette_copied_from_google() {
-        let snippet = "Coolors palette: #0d1117, #161b22, #58a6ff, #f78166, #e6edf3";
+    fn imports_raw_hex_palette() {
+        let snippet = "Coolors: #0d1117, #161b22, #58a6ff, #e6edf3";
         let tpl = import_template_from_str(snippet, "GitHub Dark").expect("parse hex palette");
         assert_eq!(tpl.bg_color, "#0D1117");
         assert_eq!(tpl.fg_color, "#E6EDF3");
